@@ -1,0 +1,1708 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TETRIS CPU 連戦バトル</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            color: #f8fafc;
+            touch-action: manipulation;
+            overflow-x: hidden;
+            user-select: none;
+        }
+        .font-cyber {
+            font-family: 'Orbitron', sans-serif;
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+        canvas {
+            background-color: #090d16;
+            border-radius: 6px;
+            box-shadow: inset 0 0 15px rgba(0,0,0,0.8);
+        }
+        .btn-game {
+            background: linear-gradient(145deg, #334155, #1e293b);
+            border: 1px solid rgba(255,255,255,0.15);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: all 0.1s;
+        }
+        .btn-game:active {
+            transform: scale(0.94);
+            background: #0f172a;
+        }
+        @keyframes pulse-red {
+            0%, 100% { box-shadow: 0 0 10px rgba(239, 68, 68, 0.4); }
+            50% { box-shadow: 0 0 25px rgba(239, 68, 68, 0.9); }
+        }
+        .danger-border {
+            animation: pulse-red 1s infinite;
+            border-color: #ef4444 !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- ヘッダー情報：連勝数 & CPUレベル -->
+    <header class="w-full max-w-4xl glass-panel rounded-xl p-3 mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
+                <div class="bg-indigo-600 px-3 py-1 rounded-lg font-cyber font-bold text-sm sm:text-base tracking-wider shadow">
+                    VS CPU SURVIVAL
+                </div>
+                <span id="mode-badge" class="inline-block text-center bg-slate-800 border border-cyan-400/50 text-cyan-300 font-cyber font-bold text-xs px-2.5 py-0.5 rounded-md">
+                    NORMAL (1.0x)
+                </span>
+            </div>
+            <div>
+                <span class="text-xs text-slate-400 block">現在の連勝数 (K.O.)</span>
+                <span id="win-streak" class="font-cyber text-xl sm:text-2xl font-black text-amber-400">0 勝</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+            <div class="text-right">
+                <span class="text-xs text-slate-400 block">CPU 強さレベル</span>
+                <span id="cpu-level-badge" class="font-cyber text-lg sm:text-xl font-bold text-rose-400">LV. 1 (初級)</span>
+            </div>
+            <button id="sound-toggle" class="btn-game p-2.5 rounded-lg text-slate-200 hover:text-white" title="効果音切替">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- メインゲームエリア -->
+    <main class="w-full max-w-4xl flex-1 flex flex-col md:flex-row items-center justify-center gap-4 sm:gap-8 my-auto">
+        
+        <!-- プレイヤー側エリア -->
+        <div class="flex items-start gap-2 sm:gap-3">
+            <!-- HOLD & ステータス -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-lg p-1.5 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-400 mb-1">HOLD</div>
+                    <canvas id="player-hold" width="64" height="64" class="w-full aspect-square mx-auto"></canvas>
+                </div>
+                <div class="glass-panel rounded-lg p-2 text-center">
+                    <div class="text-[10px] text-slate-400">LINES</div>
+                    <div id="player-lines" class="font-cyber text-sm sm:text-base font-bold text-cyan-400">0</div>
+                </div>
+                <div class="glass-panel rounded-lg p-2 text-center">
+                    <div class="text-[10px] text-slate-400">COMBO</div>
+                    <div id="player-combo" class="font-cyber text-sm sm:text-base font-bold text-emerald-400">0</div>
+                </div>
+            </div>
+
+            <!-- プレイヤーメイン盤面 + お邪魔ゲージ -->
+            <div class="relative flex items-end gap-1.5 glass-panel p-2 rounded-xl border-2 border-cyan-500/30" id="player-board-wrap">
+                <!-- お邪魔予告バー -->
+                <div class="w-2.5 sm:w-3 h-[320px] sm:h-[400px] bg-slate-900 rounded-full overflow-hidden flex flex-col justify-end border border-slate-700" title="最大10段ずつ出現">
+                    <div id="player-garbage-bar" class="w-full bg-gradient-to-t from-red-600 to-amber-500 transition-all duration-200" style="height: 0%;"></div>
+                </div>
+                
+                <!-- 盤面Canvas -->
+                <canvas id="player-canvas" width="200" height="400" class="w-[160px] h-[320px] sm:w-[200px] sm:h-[400px]"></canvas>
+
+                <!-- 攻撃エフェクトテキスト -->
+                <div id="player-action-text" class="absolute inset-0 pointer-events-none flex items-center justify-center font-cyber font-black text-xl text-yellow-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] opacity-0 transition-opacity duration-300"></div>
+            </div>
+
+            <!-- NEXT -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-lg p-1.5 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-400 mb-1">NEXT</div>
+                    <canvas id="player-next" width="64" height="192" class="w-full mx-auto"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- VS バッジ -->
+        <div class="font-cyber font-black text-2xl sm:text-3xl text-slate-500 italic select-none">
+            VS
+        </div>
+
+        <!-- CPU側エリア -->
+        <div class="flex items-start gap-2 sm:gap-3">
+            <!-- CPU盤面 + お邪魔ゲージ -->
+            <div class="relative flex items-end gap-1.5 glass-panel p-2 rounded-xl border-2 border-rose-500/30" id="cpu-board-wrap">
+                <!-- お邪魔予告バー -->
+                <div class="w-2.5 sm:w-3 h-[320px] sm:h-[400px] bg-slate-900 rounded-full overflow-hidden flex flex-col justify-end border border-slate-700" title="最大10段ずつ出現">
+                    <div id="cpu-garbage-bar" class="w-full bg-gradient-to-t from-red-600 to-amber-500 transition-all duration-200" style="height: 0%;"></div>
+                </div>
+
+                <!-- CPU盤面Canvas -->
+                <canvas id="cpu-canvas" width="200" height="400" class="w-[140px] h-[280px] sm:w-[200px] sm:h-[400px]"></canvas>
+
+                <!-- CPU攻撃エフェクトテキスト -->
+                <div id="cpu-action-text" class="absolute inset-0 pointer-events-none flex items-center justify-center font-cyber font-black text-xl text-rose-400 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] opacity-0 transition-opacity duration-300"></div>
+            </div>
+
+            <!-- CPU ステータス & HOLD & NEXT -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-lg p-1.5 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-400 mb-1">CPU HOLD</div>
+                    <canvas id="cpu-hold" width="64" height="64" class="w-full aspect-square mx-auto"></canvas>
+                </div>
+                <div class="glass-panel rounded-lg p-1.5 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-400 mb-1">CPU NEXT</div>
+                    <canvas id="cpu-next" width="64" height="64" class="w-full aspect-square mx-auto"></canvas>
+                </div>
+                <div class="glass-panel rounded-lg p-2 text-center">
+                    <div class="text-[10px] text-slate-400">SPEED</div>
+                    <div id="cpu-speed-disp" class="font-cyber text-xs sm:text-sm font-bold text-rose-400">1.0x</div>
+                </div>
+                <div class="glass-panel rounded-lg p-2 text-center">
+                    <div class="text-[10px] text-slate-400">AI思考</div>
+                    <div id="cpu-ai-disp" class="font-cyber text-xs sm:text-sm font-bold text-amber-300">Lv.1</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- モバイル・タッチ用コントローラー & 操作ガイド -->
+    <footer class="w-full max-w-2xl mt-2">
+        <!-- スマホ・タブレット用操作ボタン -->
+        <div class="grid grid-cols-6 gap-1 sm:hidden mb-2">
+            <button id="btn-left" class="btn-game py-3 rounded-xl font-bold text-base">◀</button>
+            <button id="btn-down" class="btn-game py-3 rounded-xl font-bold text-base">▼</button>
+            <button id="btn-right" class="btn-game py-3 rounded-xl font-bold text-base">▶</button>
+            <button id="btn-drop" class="btn-game py-3 rounded-xl font-bold text-[11px] bg-indigo-900/60 border-indigo-400/30">DROP</button>
+            <button id="btn-rotate-l" class="btn-game py-3 rounded-xl font-bold text-base bg-purple-900/60 border-purple-400/30">↺</button>
+            <button id="btn-rotate" class="btn-game py-3 rounded-xl font-bold text-base bg-cyan-900/60 border-cyan-400/30">↻</button>
+        </div>
+        <div class="flex justify-center sm:hidden mb-1">
+            <button id="btn-hold" class="btn-game px-6 py-1.5 rounded-lg text-xs font-bold tracking-wider">HOLD (C / Shift)</button>
+        </div>
+
+        <!-- PC向け操作説明 -->
+        <div class="hidden sm:flex justify-center gap-4 text-xs text-slate-400 bg-slate-900/50 py-2 px-4 rounded-lg border border-slate-800">
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">← →</kbd> 移動</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">↓</kbd> ソフトドロップ</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">↑ / X</kbd> 右回転</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">Z</kbd> 左回転</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">Space</kbd> ハードドロップ</span>
+            <span><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-slate-200">C / Shift</kbd> ホールド</span>
+        </div>
+    </footer>
+
+    <!-- スタート / リザルト モーダル -->
+    <div id="overlay-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel max-w-md w-full rounded-2xl p-6 text-center border border-slate-700/80 shadow-2xl">
+            <div id="modal-badge" class="inline-block bg-indigo-600/30 border border-indigo-400/50 text-indigo-300 font-cyber text-xs font-bold px-3 py-1 rounded-full mb-3">
+                ENDLESS SURVIVAL MODE
+            </div>
+            <h1 id="modal-title" class="font-cyber text-2xl sm:text-3xl font-black text-white mb-2">
+                CPU 連戦バトル
+            </h1>
+            <p id="modal-desc" class="text-slate-300 text-sm mb-4 leading-relaxed">
+                CPUを倒してもゲームは止まらず、あなたの盤面はそのままで次の強化CPUが即座に参戦します！<br>
+                Tスピンやテトリスで大ダメージを与え、限界まで連勝記録を伸ばそう！
+            </p>
+
+            <!-- 難易度（開始速度）セレクト -->
+            <div class="mb-5">
+                <div class="text-xs font-bold text-slate-400 mb-2 tracking-wider">モード選択（1勝ごとに速度+0.1x・戦術が進化！）</div>
+                <div class="grid grid-cols-3 gap-2" id="difficulty-selector">
+                    <button type="button" data-mode="easy" class="diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 hover:border-emerald-400 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-emerald-400">EASY</div>
+                        <div class="text-[11px] font-bold mt-0.5">0.5x / Tスピン</div>
+                    </button>
+                    <button type="button" data-mode="normal" class="diff-btn py-2.5 px-2 rounded-xl border-2 border-cyan-400 bg-cyan-950/60 text-white shadow-md shadow-cyan-500/20 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-cyan-300">NORMAL</div>
+                        <div class="text-[11px] font-bold mt-0.5">1.0x / DT砲構築</div>
+                    </button>
+                    <button type="button" data-mode="hard" class="diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 hover:border-rose-400 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-rose-400">HARD</div>
+                        <div class="text-[11px] font-bold mt-0.5">1.5x / 相殺外し</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 戦績サマリー（敗北時に表示） -->
+            <div id="modal-stats" class="hidden grid grid-cols-2 gap-3 bg-slate-900/80 p-4 rounded-xl mb-5 border border-slate-700">
+                <div>
+                    <div class="text-xs text-slate-400">最終連勝記録</div>
+                    <div id="stat-wins" class="font-cyber text-2xl font-bold text-amber-400">0 勝</div>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400">到達CPUレベル</div>
+                    <div id="stat-next-lv" class="font-cyber text-xl font-bold text-rose-400">LV. 1</div>
+                </div>
+            </div>
+
+            <button id="modal-action-btn" class="w-full py-3.5 px-6 rounded-xl font-cyber font-bold text-lg text-white bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 shadow-lg shadow-indigo-500/30 transition transform active:scale-95">
+                バトル開始！
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * サウンドエフェクトエンジン (Web Audio API)
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playTone(freq, type, duration, vol = 0.1) {
+                if (!this.enabled) return;
+                try {
+                    this.init();
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch (e) {}
+            }
+            move() { this.playTone(220, 'triangle', 0.05, 0.06); }
+            rotate() { this.playTone(360, 'sine', 0.08, 0.08); }
+            drop() { this.playTone(140, 'square', 0.1, 0.08); }
+            clear(lines) {
+                const notes = [440, 554, 659, 880];
+                for (let i = 0; i < lines; i++) {
+                    setTimeout(() => this.playTone(notes[i], 'sine', 0.25, 0.12), i * 60);
+                }
+            }
+            damage() { this.playTone(110, 'sawtooth', 0.25, 0.12); }
+            win() {
+                [523, 659, 784, 1046].forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'triangle', 0.3, 0.15), i * 100);
+                });
+            }
+            lose() {
+                [300, 250, 200, 150].forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'sawtooth', 0.35, 0.12), i * 150);
+                });
+            }
+        }
+        const sfx = new SoundFX();
+
+        /**
+         * テトリス基本定数・テトリミノ定義
+         */
+        const COLS = 10;
+        const ROWS = 20;
+        const BLOCK_SIZE = 20;
+
+        const COLORS = {
+            0: null,
+            I: '#06b6d4', // Cyan
+            J: '#3b82f6', // Blue
+            L: '#f97316', // Orange
+            O: '#eab308', // Yellow
+            S: '#22c55e', // Green
+            T: '#a855f7', // Purple
+            Z: '#ef4444', // Red
+            G: '#64748b'  // Garbage (お邪魔ブロック)
+        };
+
+        const SHAPES = {
+            I: [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]],
+            J: [[1,0,0], [1,1,1], [0,0,0]],
+            L: [[0,0,1], [1,1,1], [0,0,0]],
+            O: [[1,1], [1,1]],
+            S: [[0,1,1], [1,1,0], [0,0,0]],
+            T: [[0,1,0], [1,1,1], [0,0,0]],
+            Z: [[1,1,0], [0,1,1], [0,0,0]]
+        };
+
+        const PIECE_TYPES = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
+
+        // SRS（スーパーローテーションシステム）ウォールキックテーブル
+        const SRS_KICKS_JLSTZ = {
+            '0->1': [[0,0], [-1,0], [-1,-1], [0,2], [-1,2]],
+            '1->0': [[0,0], [1,0], [1,1], [0,-2], [1,-2]],
+            '1->2': [[0,0], [1,0], [1,1], [0,-2], [1,-2]],
+            '2->1': [[0,0], [-1,0], [-1,-1], [0,2], [-1,2]],
+            '2->3': [[0,0], [1,0], [1,-1], [0,2], [1,2]],
+            '3->2': [[0,0], [-1,0], [-1,1], [0,-2], [-1,-2]],
+            '3->0': [[0,0], [-1,0], [-1,1], [0,-2], [-1,-2]],
+            '0->3': [[0,0], [1,0], [1,-1], [0,2], [1,2]]
+        };
+
+        const SRS_KICKS_I = {
+            '0->1': [[0,0], [-2,0], [1,0], [-2,1], [1,-2]],
+            '1->0': [[0,0], [2,0], [-1,0], [2,-1], [-1,2]],
+            '1->2': [[0,0], [-1,0], [2,0], [-1,-2], [2,1]],
+            '2->1': [[0,0], [1,0], [-2,0], [1,2], [-2,-1]],
+            '2->3': [[0,0], [2,0], [-1,0], [2,-1], [-1,2]],
+            '3->2': [[0,0], [-2,0], [1,0], [-2,1], [1,-2]],
+            '3->0': [[0,0], [1,0], [-2,0], [1,2], [-2,-1]],
+            '0->3': [[0,0], [-1,0], [2,0], [-1,-2], [2,1]]
+        };
+
+        // 行列回転ユーティリティ
+        function rotateMatrix(matrix, dir) {
+            const N = matrix.length;
+            const res = Array.from({ length: N }, () => Array(N).fill(0));
+            for (let r = 0; r < N; r++) {
+                for (let c = 0; c < N; c++) {
+                    if (dir > 0) res[c][N - 1 - r] = matrix[r][c];
+                    else res[N - 1 - c][r] = matrix[r][c];
+                }
+            }
+            return res;
+        }
+
+        /**
+         * プレイヤー・CPU共通のテトリス盤面クラス
+         */
+        class TetrisBoard {
+            constructor(isCPU = false) {
+                this.isCPU = isCPU;
+                this.reset();
+            }
+
+            reset() {
+                this.grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+                this.bag = [];
+                this.nextQueue = [];
+                for (let i = 0; i < 4; i++) this.nextQueue.push(this.drawFromBag());
+                this.holdPiece = null;
+                this.canHold = true;
+                this.lines = 0;
+                this.combo = -1;
+                this.b2b = false;
+                this.pendingGarbage = 0;
+                this.dead = false;
+                this.spawnPiece();
+            }
+
+            drawFromBag() {
+                if (this.bag.length === 0) {
+                    this.bag = [...PIECE_TYPES];
+                    for (let i = this.bag.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+                    }
+                }
+                return this.bag.pop();
+            }
+
+            spawnPiece(typeOverride = null) {
+                const type = typeOverride || this.nextQueue.shift();
+                if (!typeOverride) {
+                    this.nextQueue.push(this.drawFromBag());
+                }
+                const shape = SHAPES[type].map(row => [...row]);
+                this.current = {
+                    type: type,
+                    shape: shape,
+                    rotation: 0,
+                    x: Math.floor((COLS - shape[0].length) / 2),
+                    y: type === 'I' ? -1 : 0,
+                    lastMoveWasRotate: false,
+                    lastKickIndex: 0
+                };
+                this.canHold = true;
+
+                if (this.collides(this.current.shape, this.current.x, this.current.y)) {
+                    this.dead = true;
+                }
+            }
+
+            collides(shape, offsetX, offsetY) {
+                for (let r = 0; r < shape.length; r++) {
+                    for (let c = 0; c < shape[r].length; c++) {
+                        if (!shape[r][c]) continue;
+                        const nx = offsetX + c;
+                        const ny = offsetY + r;
+                        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+                        if (ny >= 0 && this.grid[ny][nx] !== 0) return true;
+                    }
+                }
+                return false;
+            }
+
+            move(dx, dy) {
+                if (this.dead) return false;
+                if (!this.collides(this.current.shape, this.current.x + dx, this.current.y + dy)) {
+                    this.current.x += dx;
+                    this.current.y += dy;
+                    this.current.lastMoveWasRotate = false;
+                    return true;
+                }
+                return false;
+            }
+
+            rotate(dir) {
+                if (this.dead || this.current.type === 'O') return false;
+                const oldRot = this.current.rotation;
+                const newRot = (oldRot + (dir > 0 ? 1 : 3)) % 4;
+                const rotated = rotateMatrix(this.current.shape, dir);
+                const key = `${oldRot}->${newRot}`;
+                const kicks = this.current.type === 'I' ? SRS_KICKS_I[key] : SRS_KICKS_JLSTZ[key];
+
+                for (let i = 0; i < kicks.length; i++) {
+                    const [kx, ky] = kicks[i];
+                    if (!this.collides(rotated, this.current.x + kx, this.current.y + ky)) {
+                        this.current.shape = rotated;
+                        this.current.x += kx;
+                        this.current.y += ky;
+                        this.current.rotation = newRot;
+                        this.current.lastMoveWasRotate = true;
+                        this.current.lastKickIndex = i;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // Tスピン判定（Tミノ・最終操作が回転・3隅以上埋まっている）
+            checkTSpin() {
+                if (this.current.type !== 'T' || !this.current.lastMoveWasRotate) {
+                    return 'NONE';
+                }
+                const cx = this.current.x + 1;
+                const cy = this.current.y + 1;
+
+                const isOccupied = (x, y) => {
+                    if (x < 0 || x >= COLS || y >= ROWS) return true;
+                    if (y < 0) return false;
+                    return this.grid[y][x] !== 0;
+                };
+
+                const corners = [
+                    isOccupied(cx - 1, cy - 1),
+                    isOccupied(cx + 1, cy - 1),
+                    isOccupied(cx + 1, cy + 1),
+                    isOccupied(cx - 1, cy + 1)
+                ];
+
+                const occupiedCount = corners.filter(Boolean).length;
+                if (occupiedCount < 3) return 'NONE';
+
+                const frontCornersByRot = [
+                    [0, 1],
+                    [1, 2],
+                    [2, 3],
+                    [3, 0]
+                ];
+                const [f1, f2] = frontCornersByRot[this.current.rotation];
+                if ((corners[f1] && corners[f2]) || this.current.lastKickIndex === 4) {
+                    return 'FULL';
+                }
+                return 'MINI';
+            }
+
+            hold() {
+                if (this.dead || !this.canHold) return false;
+                const currentType = this.current.type;
+                if (this.holdPiece === null) {
+                    this.holdPiece = currentType;
+                    this.spawnPiece();
+                } else {
+                    const temp = this.holdPiece;
+                    this.holdPiece = currentType;
+                    this.spawnPiece(temp);
+                }
+                this.canHold = false;
+                return true;
+            }
+
+            getGhostY() {
+                let gy = this.current.y;
+                while (!this.collides(this.current.shape, this.current.x, gy + 1)) {
+                    gy++;
+                }
+                return gy;
+            }
+
+            hardDrop() {
+                if (this.dead) return { cleared: 0, attack: 0, tspin: 'NONE', b2b: false };
+                const startY = this.current.y;
+                this.current.y = this.getGhostY();
+                if (this.current.y !== startY) {
+                    this.current.lastMoveWasRotate = false;
+                }
+                return this.lockPiece();
+            }
+
+            lockPiece() {
+                const tspin = this.checkTSpin();
+
+                // 盤面に固定
+                for (let r = 0; r < this.current.shape.length; r++) {
+                    for (let c = 0; c < this.current.shape[r].length; c++) {
+                        if (!this.current.shape[r][c]) continue;
+                        const ny = this.current.y + r;
+                        const nx = this.current.x + c;
+                        if (ny < 0) {
+                            this.dead = true;
+                            return { cleared: 0, attack: 0, tspin: 'NONE', b2b: false };
+                        }
+                        this.grid[ny][nx] = this.current.type;
+                    }
+                }
+
+                // ライン消去判定
+                let cleared = 0;
+                for (let r = ROWS - 1; r >= 0; r--) {
+                    if (this.grid[r].every(cell => cell !== 0)) {
+                        this.grid.splice(r, 1);
+                        this.grid.unshift(Array(COLS).fill(0));
+                        cleared++;
+                        r++;
+                    }
+                }
+
+                let attack = 0;
+                let isB2BTriggered = false;
+
+                if (cleared > 0) {
+                    this.lines += cleared;
+                    this.combo++;
+
+                    // 基本火力計算（本家ガイドライン準拠）
+                    let baseAttack = 0;
+                    const isDifficult = (tspin !== 'NONE') || (cleared === 4);
+
+                    if (tspin === 'FULL') {
+                        baseAttack = [0, 2, 4, 6][cleared] || 6;
+                    } else if (tspin === 'MINI') {
+                        baseAttack = [0, 0, 1, 1][cleared] || 0;
+                    } else {
+                        baseAttack = [0, 0, 1, 2, 4][cleared] || 4;
+                    }
+
+                    // Back-to-Back ボーナス (+1)
+                    if (isDifficult) {
+                        if (this.b2b) {
+                            baseAttack += 1;
+                            isB2BTriggered = true;
+                        }
+                        this.b2b = true;
+                    } else {
+                        this.b2b = false;
+                    }
+
+                    // 連続消し（REN/コンボ）ボーナス（本家準拠テーブル）
+                    const renTable = [0, 0, 1, 1, 2, 2, 3];
+                    let comboBonus = this.combo >= 0 ? renTable[Math.min(this.combo, renTable.length - 1)] : 0;
+                    attack = baseAttack + comboBonus;
+
+                    // 1ライン消し（Single）で4段以上のお邪魔が飛ぶのを完全に防止する上限キャップ
+                    if (cleared === 1) {
+                        if (tspin === 'NONE') {
+                            attack = this.combo <= 1 ? 0 : Math.min(2, comboBonus);
+                        } else {
+                            attack = Math.min(3, attack);
+                        }
+                    }
+
+                    // お邪魔ブロックの相殺処理（出した攻撃力の分だけお邪魔を減らす）
+                    if (this.pendingGarbage > 0 && attack > 0) {
+                        const offset = Math.min(this.pendingGarbage, attack);
+                        this.pendingGarbage -= offset;
+                        attack -= offset;
+                    }
+                } else {
+                    // ラインを消せなかった場合はコンボをリセットし、溜まっているお邪魔ブロックがせり上がる
+                    this.combo = -1;
+                    if (this.pendingGarbage > 0) {
+                        this.applyGarbage();
+                    }
+                }
+
+                this.spawnPiece();
+                return { cleared, attack, tspin, b2b: isB2BTriggered };
+            }
+
+            // 本家と同じく10ブロック以上溜まったら1回につき最大10個ずつ出現し、一定確率で穴の位置がバラける（穴バラ仕様）
+            applyGarbage() {
+                const count = Math.min(this.pendingGarbage, 10);
+                this.pendingGarbage -= count;
+                let holeCol = Math.floor(Math.random() * COLS);
+
+                for (let i = 0; i < count; i++) {
+                    // 2段目以降は約35%の確率で穴の列が別の位置へズレる（本家準拠の穴バラ率）
+                    if (i > 0 && Math.random() < 0.35) {
+                        let nextHole = Math.floor(Math.random() * (COLS - 1));
+                        if (nextHole >= holeCol) nextHole++;
+                        holeCol = nextHole;
+                    }
+
+                    if (this.grid[0].some(cell => cell !== 0)) {
+                        this.dead = true;
+                    }
+                    this.grid.shift();
+                    const garbageRow = Array(COLS).fill('G');
+                    garbageRow[holeCol] = 0;
+                    this.grid.push(garbageRow);
+                }
+            }
+        }
+
+        /**
+         * CPU思考AI（2手先読み・SRS回転入れ・高精度Tスピン/DT砲/相殺外し対応）
+         */
+        class TetrisAI {
+            constructor(board) {
+                this.board = board;
+                this.targetPlan = null;
+                this.moveTimer = 0;
+                this.thinkDelay = 200;
+                this.skillLevel = 1;
+                this.mode = 'normal';
+            }
+
+            setParams(thinkDelay, skillLevel, mode = 'normal') {
+                this.thinkDelay = thinkDelay;
+                this.skillLevel = skillLevel;
+                this.mode = mode;
+            }
+
+            reset() {
+                this.targetPlan = null;
+                this.moveTimer = 0;
+            }
+
+            countHoles(grid) {
+                let holes = 0;
+                for (let c = 0; c < COLS; c++) {
+                    let blockFound = false;
+                    for (let r = 0; r < ROWS; r++) {
+                        if (grid[r][c] !== 0) {
+                            blockFound = true;
+                        } else if (blockFound) {
+                            holes++;
+                        }
+                    }
+                }
+                return holes;
+            }
+
+            getMaxHeight(grid) {
+                for (let r = 0; r < ROWS; r++) {
+                    if (grid[r].some(cell => cell !== 0)) {
+                        return ROWS - r;
+                    }
+                }
+                return 0;
+            }
+
+            // グリッド衝突判定（仮想盤面用）
+            collidesOnGrid(grid, shape, offsetX, offsetY) {
+                for (let r = 0; r < shape.length; r++) {
+                    for (let c = 0; c < shape[r].length; c++) {
+                        if (!shape[r][c]) continue;
+                        const nx = offsetX + c;
+                        const ny = offsetY + r;
+                        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+                        if (ny >= 0 && grid[ny][nx] !== 0) return true;
+                    }
+                }
+                return false;
+            }
+
+            // 仮想盤面でのSRS回転シミュレーション
+            simulateSRSRotate(grid, pieceType, shape, x, y, rot, dir) {
+                if (pieceType === 'O') return null;
+                const newRot = (rot + (dir > 0 ? 1 : 3)) % 4;
+                const rotated = rotateMatrix(shape, dir);
+                const key = `${rot}->${newRot}`;
+                const kicks = pieceType === 'I' ? SRS_KICKS_I[key] : SRS_KICKS_JLSTZ[key];
+
+                for (let i = 0; i < kicks.length; i++) {
+                    const [kx, ky] = kicks[i];
+                    if (!this.collidesOnGrid(grid, rotated, x + kx, y + ky)) {
+                        return { shape: rotated, x: x + kx, y: y + ky, rot: newRot, kickIndex: i };
+                    }
+                }
+                return null;
+            }
+
+            // 盤面評価関数（高精度版）
+            evaluateGrid(grid, cleared, tspin, b2b, prevHoles, prevMaxH) {
+                let heights = Array(COLS).fill(0);
+                let holes = 0;
+                let blockades = 0;
+                let deepWells = 0;
+
+                for (let c = 0; c < COLS; c++) {
+                    let blockFound = false;
+                    let blocksAbove = 0;
+                    for (let r = 0; r < ROWS; r++) {
+                        if (grid[r][c] !== 0) {
+                            if (!blockFound) {
+                                heights[c] = ROWS - r;
+                                blockFound = true;
+                            }
+                            blocksAbove++;
+                        } else if (blockFound) {
+                            holes++;
+                            blockades += blocksAbove;
+                        }
+                    }
+                }
+
+                const maxHeight = Math.max(...heights);
+                const aggregateHeight = heights.reduce((a, b) => a + b, 0);
+
+                // 凹凸（隣り合う列の高さの差）と深い縦穴（井戸以外の2段以上の凹み）
+                let bumpiness = 0;
+                for (let c = 0; c < COLS - 1; c++) {
+                    bumpiness += Math.abs(heights[c] - heights[c + 1]);
+                }
+                for (let c = 0; c < COLS - 1; c++) {
+                    const leftH = c === 0 ? 20 : heights[c - 1];
+                    const rightH = heights[c + 1];
+                    const minSide = Math.min(leftH, rightH);
+                    if (minSide - heights[c] >= 3) {
+                        deepWells += (minSide - heights[c] - 2);
+                    }
+                }
+
+                // 穴がある・または高い場合は「穴掘り・ダウンスタック」最優先
+                const holeDelta = holes - prevHoles;
+                const isDiggingMode = prevHoles > 0 || maxHeight >= 11;
+
+                let score = 0;
+                if (isDiggingMode) {
+                    score -= holes * 95;
+                    score -= holeDelta * 140;
+                    score -= blockades * 14;
+                    score -= maxHeight * 15;
+                    score -= aggregateHeight * 3.6;
+                    score -= bumpiness * 4.8;
+                    score -= deepWells * 18;
+                    score += cleared * 38;
+                } else {
+                    score -= holes * 85;
+                    score -= holeDelta * 130;
+                    score -= blockades * 10;
+                    score -= aggregateHeight * 2.1;
+                    score -= bumpiness * 3.0;
+                    score -= deepWells * 22;
+                    if (maxHeight > 12) score -= (maxHeight - 12) * 28;
+
+                    // 右端(9列目)を空けてテトリス待機
+                    const wellHeight = heights[COLS - 1];
+                    const minOtherHeight = Math.min(...heights.slice(0, COLS - 1));
+                    if (wellHeight === 0 && minOtherHeight >= 2 && minOtherHeight <= 12) {
+                        score += 24;
+                    }
+
+                    // 消去ライン・Tスピン・テトリス評価
+                    if (tspin === 'FULL') {
+                        score += cleared * 95 + (b2b ? 35 : 0);
+                    } else if (cleared === 4) {
+                        score += 140 + (b2b ? 35 : 0);
+                    } else if (cleared === 3) {
+                        score += 22;
+                    } else if (cleared === 2) {
+                        score += 6;
+                    } else if (cleared === 1) {
+                        // 平らな盤面での無意味な1ライン消しはペナルティ（火力を温存）
+                        score -= 18;
+                    }
+                }
+
+                // モード・レベルに応じた高度戦術評価
+                score += this.evaluateTacticalShapes(grid, heights, holes, cleared, tspin);
+
+                return score;
+            }
+
+            // モード・レベル別の戦術地形＆相殺外し評価
+            evaluateTacticalShapes(grid, heights, holes, cleared, tspin) {
+                let bonus = 0;
+
+                // 1. 高精度Tスピンポケット認識（EASY Lv.2〜 / NORMAL / HARD）
+                const canTSpin = (this.mode === 'easy' && this.skillLevel >= 2) || this.mode === 'normal' || this.mode === 'hard';
+                if (canTSpin) {
+                    for (let r = 2; r < ROWS - 1; r++) {
+                        for (let c = 1; c < COLS - 1; c++) {
+                            if (grid[r][c] === 0 && grid[r + 1][c] === 0 && grid[r + 1][c - 1] !== 0 && grid[r + 1][c + 1] !== 0) {
+                                const leftOverhang = grid[r - 1][c - 1] !== 0 && grid[r][c - 1] === 0 && grid[r][c + 1] === 0;
+                                const rightOverhang = grid[r - 1][c + 1] !== 0 && grid[r][c + 1] === 0 && grid[r][c - 1] === 0;
+                                if (leftOverhang || rightOverhang) {
+                                    bonus += 36;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. DT砲（ダブル・トリプル砲）専用テンプレート認識（NORMAL Lv.2〜 / HARD）
+                const canDT = (this.mode === 'normal' && this.skillLevel >= 2) || this.mode === 'hard';
+                if (canDT) {
+                    for (let c = 1; c < COLS - 2; c++) {
+                        const h = heights[c];
+                        if (heights[c - 1] >= h + 3 && heights[c + 1] >= h + 2) {
+                            const topRow = ROWS - 1 - h;
+                            if (topRow >= 2 && topRow < ROWS) {
+                                const hasRoof = (grid[topRow - 2][c] !== 0) || (c + 2 < COLS && grid[topRow - 2][c + 1] !== 0 && heights[c + 2] >= h + 2);
+                                if (hasRoof) {
+                                    bonus += 45;
+                                } else {
+                                    bonus += 20;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. HARDモード（Lv.2〜）：精密「相殺外し」＆カウンター制御
+                if (this.mode === 'hard' && this.skillLevel >= 2) {
+                    const maxH = Math.max(...heights);
+                    const pending = this.board.pendingGarbage;
+
+                    if (pending >= 3) {
+                        if (maxH <= 10 && cleared > 0 && cleared < 3 && tspin === 'NONE') {
+                            bonus -= 55;
+                        }
+                        if (tspin === 'FULL' || cleared === 4) {
+                            bonus += 45;
+                        }
+                    }
+                }
+
+                return bonus;
+            }
+
+            // 指定盤面・指定ミノに対する候補手リストを上位N件返す（SRS潜り込み回転も探索）
+            getCandidatePlacements(grid, pieceType, b2b, topK = 6) {
+                const candidates = [];
+                const prevHoles = this.countHoles(grid);
+                const prevMaxH = this.getMaxHeight(grid);
+
+                const maxRot = pieceType === 'O' ? 1 : (pieceType === 'I' || pieceType === 'S' || pieceType === 'Z' ? 2 : 4);
+                let baseShape = SHAPES[pieceType].map(r => [...r]);
+
+                for (let rot = 0; rot < maxRot; rot++) {
+                    if (rot > 0) baseShape = rotateMatrix(baseShape, 1);
+
+                    for (let x = -2; x < COLS + 1; x++) {
+                        let y = pieceType === 'I' ? -1 : 0;
+                        if (this.collidesOnGrid(grid, baseShape, x, y)) continue;
+
+                        while (!this.collidesOnGrid(grid, baseShape, x, y + 1)) {
+                            y++;
+                        }
+
+                        // パターンA：そのまま真下にハードドロップ着地
+                        this.evaluateAndPushCandidate(candidates, grid, pieceType, baseShape, x, y, rot, null, 0, b2b, prevHoles, prevMaxH);
+
+                        // パターンB：着地後にSRS回転入れ（右回転・左回転）で屋根の下へ潜り込む手も探索
+                        if (pieceType !== 'O') {
+                            for (const dir of [1, -1]) {
+                                const kicked = this.simulateSRSRotate(grid, pieceType, baseShape, x, y, rot, dir);
+                                if (kicked) {
+                                    // 回転後にさらに下に落ちるなら落とす
+                                    let ky = kicked.y;
+                                    while (!this.collidesOnGrid(grid, kicked.shape, kicked.x, ky + 1)) {
+                                        ky++;
+                                    }
+                                    this.evaluateAndPushCandidate(
+                                        candidates, grid, pieceType, kicked.shape,
+                                        kicked.x, ky, rot, dir, kicked.kickIndex, b2b, prevHoles, prevMaxH
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+
+                candidates.sort((a, b) => b.score - a.score);
+                return candidates.slice(0, topK);
+            }
+
+            evaluateAndPushCandidate(candidates, grid, pieceType, shape, x, y, preRot, postRotateDir, kickIndex, b2b, prevHoles, prevMaxH) {
+                const simGrid = grid.map(row => [...row]);
+                for (let r = 0; r < shape.length; r++) {
+                    for (let c = 0; c < shape[r].length; c++) {
+                        if (!shape[r][c]) continue;
+                        const ny = y + r;
+                        const nx = x + c;
+                        if (ny < 0 || ny >= ROWS || nx < 0 || nx >= COLS) return;
+                        simGrid[ny][nx] = pieceType;
+                    }
+                }
+
+                let cleared = 0;
+                for (let r = ROWS - 1; r >= 0; r--) {
+                    if (simGrid[r].every(cell => cell !== 0)) {
+                        simGrid.splice(r, 1);
+                        simGrid.unshift(Array(COLS).fill(0));
+                        cleared++;
+                        r++;
+                    }
+                }
+
+                // Tスピン着地チェック（SRS回転入れ＋3隅以上埋まり）
+                let simTSpin = 'NONE';
+                if (pieceType === 'T' && postRotateDir !== null && cleared > 0) {
+                    const cx = x + 1;
+                    const cy = y + 1;
+                    const occ = (px, py) => (px < 0 || px >= COLS || py >= ROWS) ? true : (py >= 0 && grid[py][px] !== 0);
+                    const corners = [occ(cx - 1, cy - 1), occ(cx + 1, cy - 1), occ(cx + 1, cy + 1), occ(cx - 1, cy + 1)];
+                    if (corners.filter(Boolean).length >= 3) {
+                        simTSpin = 'FULL';
+                    }
+                }
+
+                const nextB2B = (simTSpin !== 'NONE' || cleared === 4) ? true : (cleared > 0 ? false : b2b);
+                const score = this.evaluateGrid(simGrid, cleared, simTSpin, b2b, prevHoles, prevMaxH);
+
+                candidates.push({
+                    x,
+                    rot: preRot,
+                    postRotateDir,
+                    score,
+                    simGrid,
+                    nextB2B,
+                    cleared,
+                    simTSpin,
+                    useHold: false
+                });
+            }
+
+            // 2手先読み（現在のミノ＋NEXT＋ホールド）で最良の戦術手を探索
+            computeBestMove() {
+                const currentType = this.board.current.type;
+                const nextType = this.board.nextQueue[0];
+                const holdType = this.board.holdPiece || nextType;
+
+                // 探索パターンを構築（通常ルート＆ホールドルート）
+                const branches = [
+                    { firstPiece: currentType, secondPiece: nextType, useHold: false }
+                ];
+
+                if (this.board.canHold && holdType && holdType !== currentType) {
+                    const secondAfterHold = this.board.holdPiece ? nextType : this.board.nextQueue[1];
+                    branches.push({ firstPiece: holdType, secondPiece: secondAfterHold, useHold: true });
+                }
+
+                const allPlans = [];
+                for (const branch of branches) {
+                    const firstCandidates = this.getCandidatePlacements(this.board.grid, branch.firstPiece, this.board.b2b, 5);
+                    for (const cand1 of firstCandidates) {
+                        let combinedScore = cand1.score;
+
+                        // 2手目（NEXT）の先読み評価を加味
+                        if (branch.secondPiece) {
+                            const secondCandidates = this.getCandidatePlacements(cand1.simGrid, branch.secondPiece, cand1.nextB2B, 2);
+                            if (secondCandidates.length > 0) {
+                                combinedScore = cand1.score * 0.55 + secondCandidates[0].score * 0.45;
+                            }
+                        }
+
+                        // ホールド切り替えコスト（同評価なら無理にホールドしない）
+                        if (branch.useHold) {
+                            combinedScore -= 5;
+                        }
+
+                        allPlans.push({
+                            x: cand1.x,
+                            rot: cand1.rot,
+                            postRotateDir: cand1.postRotateDir,
+                            useHold: branch.useHold,
+                            score: combinedScore
+                        });
+                    }
+                }
+
+                if (allPlans.length === 0) {
+                    return { x: this.board.current.x, rot: 0, postRotateDir: null, useHold: false };
+                }
+
+                allPlans.sort((a, b) => b.score - a.score);
+
+                // 少し人間らしい揺らぎを持たせて弱めに調整（低〜中レベルでは2番手・3番手も適度に選ぶ）
+                const mistakeChance = Math.max(0.14, 0.38 - this.skillLevel * 0.045);
+                if (allPlans.length > 1 && Math.random() < mistakeChance) {
+                    const maxIdx = Math.min(allPlans.length - 1, this.skillLevel <= 2 ? 2 : 1);
+                    const pickIdx = 1 + Math.floor(Math.random() * maxIdx);
+                    return allPlans[pickIdx];
+                }
+
+                return allPlans[0];
+            }
+
+            step(dt, onLockCallback) {
+                if (this.board.dead) return;
+                this.moveTimer += dt;
+                if (this.moveTimer < this.thinkDelay) return;
+                this.moveTimer = 0;
+
+                if (!this.targetPlan) {
+                    this.targetPlan = this.computeBestMove();
+                    if (this.targetPlan.useHold && this.board.canHold) {
+                        this.board.hold();
+                        this.targetPlan.useHold = false;
+                        return;
+                    }
+                }
+
+                // 1. 事前回転を合わせる
+                if (this.board.current.rotation !== this.targetPlan.rot) {
+                    const rotated = this.board.rotate(1);
+                    if (!rotated) {
+                        this.targetPlan.rot = this.board.current.rotation;
+                    }
+                    return;
+                }
+
+                // 2. 横位置を合わせる
+                if (this.board.current.x < this.targetPlan.x) {
+                    if (!this.board.move(1, 0)) {
+                        this.targetPlan.x = this.board.current.x;
+                    }
+                    return;
+                } else if (this.board.current.x > this.targetPlan.x) {
+                    if (!this.board.move(-1, 0)) {
+                        this.targetPlan.x = this.board.current.x;
+                    }
+                    return;
+                }
+
+                // 3. 着地位置までソフトドロップしてから、必要ならSRS回転入れを実行してロック
+                if (this.targetPlan.postRotateDir !== null) {
+                    this.board.current.y = this.board.getGhostY();
+                    this.board.rotate(this.targetPlan.postRotateDir);
+                    const res = this.board.hardDrop();
+                    this.targetPlan = null;
+                    if (onLockCallback) onLockCallback(res);
+                    return;
+                }
+
+                // 4. 通常のハードドロップ実行
+                const res = this.board.hardDrop();
+                this.targetPlan = null;
+                if (onLockCallback) onLockCallback(res);
+            }
+        }
+
+        /**
+         * メインゲームマネージャー
+         */
+        class GameManager {
+            constructor() {
+                this.playerCanvas = document.getElementById('player-canvas');
+                this.playerCtx = this.playerCanvas.getContext('2d');
+                this.holdCanvas = document.getElementById('player-hold');
+                this.holdCtx = this.holdCanvas.getContext('2d');
+                this.nextCanvas = document.getElementById('player-next');
+                this.nextCtx = this.nextCanvas.getContext('2d');
+
+                this.cpuCanvas = document.getElementById('cpu-canvas');
+                this.cpuCtx = this.cpuCanvas.getContext('2d');
+                this.cpuHoldCanvas = document.getElementById('cpu-hold');
+                this.cpuHoldCtx = this.cpuHoldCanvas.getContext('2d');
+                this.cpuNextCanvas = document.getElementById('cpu-next');
+                this.cpuNextCtx = this.cpuNextCanvas.getContext('2d');
+
+                this.playerBoard = new TetrisBoard(false);
+                this.cpuBoard = new TetrisBoard(true);
+                this.cpuAI = new TetrisAI(this.cpuBoard);
+
+                this.selectedMode = 'normal';
+                this.winStreak = 0;
+                this.isRunning = false;
+                this.isDying = false;
+                this.deathAnimProgress = 0;
+
+                this.lastTime = 0;
+                this.gravityTimer = 0;
+                this.gravityInterval = 800;
+
+                // ロックダウン（接地猶予 0.5秒）＆操作リセット（最大15回）
+                this.lockTimer = 0;
+                this.LOCK_DELAY = 500;
+                this.lockResetCount = 0;
+                this.MAX_LOCK_RESETS = 15;
+
+                // DAS / ARR（長押し滑らか移動・回転中同時入力対応）
+                this.keysPressed = {};
+                this.dasDir = 0;
+                this.dasTimer = 0;
+                this.arrTimer = 0;
+                this.DAS_DELAY = 135;
+                this.ARR_INTERVAL = 28;
+                this.softDropActive = false;
+                this.softDropTimer = 0;
+
+                this.bindEvents();
+                this.updateDifficultySelectionUI();
+                this.renderAll();
+            }
+
+            // 難易度モード＆連勝数に応じたCPUスピード（1勝ごとに+0.1x）・思考パラメータ計算
+            getDifficultyParams() {
+                const baseSpeedMap = { easy: 0.5, normal: 1.0, hard: 1.5 };
+                const baseSpeed = baseSpeedMap[this.selectedMode] || 1.0;
+                const speedMult = +(baseSpeed + this.winStreak * 0.1).toFixed(1);
+
+                // スピード倍率から思考間隔（ms）を算出（さらにゆとりを持たせて少し弱めに調整）
+                const thinkDelay = Math.max(170, Math.round(680 / speedMult));
+                const skillLevel = Math.min(5, 1 + Math.floor(this.winStreak / 2));
+
+                const rankNames = ['初級', '中級', '上級', '達人', '神級'];
+                const rankName = rankNames[Math.min(skillLevel - 1, rankNames.length - 1)];
+
+                return { speedMult, thinkDelay, skillLevel, rankName };
+            }
+
+            updateDifficultySelectionUI() {
+                const buttons = document.querySelectorAll('.diff-btn');
+                buttons.forEach(btn => {
+                    const mode = btn.getAttribute('data-mode');
+                    if (mode === this.selectedMode) {
+                        btn.className = 'diff-btn py-2.5 px-2 rounded-xl border-2 border-cyan-400 bg-cyan-950/60 text-white shadow-md shadow-cyan-500/20 transition';
+                    } else {
+                        btn.className = 'diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 hover:border-slate-400 transition';
+                    }
+                });
+            }
+
+            startNewRun() {
+                sfx.init();
+                this.winStreak = 0;
+                this.isDying = false;
+                this.deathAnimProgress = 0;
+
+                this.playerBoard.reset();
+                this.lockTimer = 0;
+                this.lockResetCount = 0;
+                this.setupNextCPU();
+
+                document.getElementById('overlay-modal').classList.add('hidden');
+                this.isRunning = true;
+                this.lastTime = performance.now();
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            // 接地判定および移動・回転時の0.5秒ロックタイマーリセット処理
+            isPlayerGrounded() {
+                return this.playerBoard.collides(
+                    this.playerBoard.current.shape,
+                    this.playerBoard.current.x,
+                    this.playerBoard.current.y + 1
+                );
+            }
+
+            resetLockDelayIfGrounded() {
+                if (this.lockResetCount < this.MAX_LOCK_RESETS) {
+                    this.lockTimer = 0;
+                    this.lockResetCount++;
+                }
+            }
+
+            setupNextCPU() {
+                const { speedMult, thinkDelay, skillLevel, rankName } = this.getDifficultyParams();
+                this.cpuBoard.reset();
+                this.cpuAI.reset();
+                this.cpuAI.setParams(thinkDelay, skillLevel, this.selectedMode);
+
+                const modeLabel = this.selectedMode.toUpperCase();
+                document.getElementById('mode-badge').textContent = `${modeLabel} (${speedMult.toFixed(1)}x)`;
+                document.getElementById('win-streak').textContent = `${this.winStreak} 勝`;
+                document.getElementById('cpu-level-badge').textContent = `LV. ${this.winStreak + 1} (${rankName})`;
+                document.getElementById('cpu-speed-disp').textContent = `${speedMult.toFixed(1)}x`;
+                document.getElementById('cpu-ai-disp').textContent = `Lv.${skillLevel}`;
+            }
+
+            bindEvents() {
+                // 難易度ボタン
+                document.querySelectorAll('.diff-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        this.selectedMode = btn.getAttribute('data-mode');
+                        this.updateDifficultySelectionUI();
+                        sfx.move();
+                    });
+                });
+
+                // 開始ボタン
+                document.getElementById('modal-action-btn').addEventListener('click', () => {
+                    this.startNewRun();
+                });
+
+                // サウンド切替
+                document.getElementById('sound-toggle').addEventListener('click', (e) => {
+                    sfx.enabled = !sfx.enabled;
+                    e.currentTarget.textContent = sfx.enabled ? '🔊' : '🔇';
+                });
+
+                // キーボード操作（回転中も左右移動が途切れない独立入力）
+                window.addEventListener('keydown', (e) => {
+                    if (!this.isRunning || this.isDying || this.playerBoard.dead) return;
+                    if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) {
+                        e.preventDefault();
+                    }
+                    if (e.repeat) return;
+                    this.keysPressed[e.code] = true;
+
+                    switch (e.code) {
+                        case 'ArrowLeft':
+                            this.dasDir = -1;
+                            this.dasTimer = 0;
+                            this.arrTimer = 0;
+                            if (this.playerBoard.move(-1, 0)) {
+                                sfx.move();
+                                this.resetLockDelayIfGrounded();
+                            }
+                            break;
+                        case 'ArrowRight':
+                            this.dasDir = 1;
+                            this.dasTimer = 0;
+                            this.arrTimer = 0;
+                            if (this.playerBoard.move(1, 0)) {
+                                sfx.move();
+                                this.resetLockDelayIfGrounded();
+                            }
+                            break;
+                        case 'ArrowDown':
+                            this.softDropActive = true;
+                            this.softDropTimer = 0;
+                            if (this.playerBoard.move(0, 1)) {
+                                sfx.move();
+                                this.gravityTimer = 0;
+                            }
+                            break;
+                        case 'ArrowUp':
+                        case 'KeyX':
+                            if (this.playerBoard.rotate(1)) {
+                                sfx.rotate();
+                                this.resetLockDelayIfGrounded();
+                            }
+                            break;
+                        case 'KeyZ':
+                            if (this.playerBoard.rotate(-1)) {
+                                sfx.rotate();
+                                this.resetLockDelayIfGrounded();
+                            }
+                            break;
+                        case 'Space': {
+                            const res = this.playerBoard.hardDrop();
+                            this.lockTimer = 0;
+                            this.lockResetCount = 0;
+                            sfx.drop();
+                            this.handleAttackResult(true, res);
+                            break;
+                        }
+                        case 'KeyC':
+                        case 'ShiftLeft':
+                        case 'ShiftRight':
+                            if (this.playerBoard.hold()) {
+                                this.lockTimer = 0;
+                                this.lockResetCount = 0;
+                                sfx.rotate();
+                            }
+                            break;
+                    }
+                    this.renderAll();
+                });
+
+                window.addEventListener('keyup', (e) => {
+                    delete this.keysPressed[e.code];
+                    if (e.code === 'ArrowLeft') {
+                        this.dasDir = this.keysPressed['ArrowRight'] ? 1 : 0;
+                        this.dasTimer = 0;
+                    } else if (e.code === 'ArrowRight') {
+                        this.dasDir = this.keysPressed['ArrowLeft'] ? -1 : 0;
+                        this.dasTimer = 0;
+                    } else if (e.code === 'ArrowDown') {
+                        this.softDropActive = false;
+                    }
+                });
+
+                // タッチ・スマホボタン
+                const bindHoldBtn = (id, onStart, onEnd) => {
+                    const el = document.getElementById(id);
+                    if (!el) return;
+                    el.addEventListener('pointerdown', (e) => {
+                        e.preventDefault();
+                        if (!this.isRunning || this.isDying) return;
+                        onStart();
+                        this.renderAll();
+                    });
+                    if (onEnd) {
+                        el.addEventListener('pointerup', onEnd);
+                        el.addEventListener('pointerleave', onEnd);
+                        el.addEventListener('pointercancel', onEnd);
+                    }
+                };
+
+                bindHoldBtn('btn-left', () => {
+                    this.dasDir = -1;
+                    this.dasTimer = 0;
+                    if (this.playerBoard.move(-1, 0)) {
+                        sfx.move();
+                        this.resetLockDelayIfGrounded();
+                    }
+                }, () => { this.dasDir = 0; });
+
+                bindHoldBtn('btn-right', () => {
+                    this.dasDir = 1;
+                    this.dasTimer = 0;
+                    if (this.playerBoard.move(1, 0)) {
+                        sfx.move();
+                        this.resetLockDelayIfGrounded();
+                    }
+                }, () => { this.dasDir = 0; });
+
+                bindHoldBtn('btn-down', () => {
+                    this.softDropActive = true;
+                    if (this.playerBoard.move(0, 1)) {
+                        sfx.move();
+                        this.gravityTimer = 0;
+                    }
+                }, () => { this.softDropActive = false; });
+
+                bindHoldBtn('btn-rotate', () => {
+                    if (this.playerBoard.rotate(1)) {
+                        sfx.rotate();
+                        this.resetLockDelayIfGrounded();
+                    }
+                });
+
+                bindHoldBtn('btn-rotate-l', () => {
+                    if (this.playerBoard.rotate(-1)) {
+                        sfx.rotate();
+                        this.resetLockDelayIfGrounded();
+                    }
+                });
+
+                bindHoldBtn('btn-drop', () => {
+                    const res = this.playerBoard.hardDrop();
+                    this.lockTimer = 0;
+                    this.lockResetCount = 0;
+                    sfx.drop();
+                    this.handleAttackResult(true, res);
+                });
+
+                bindHoldBtn('btn-hold', () => {
+                    if (this.playerBoard.hold()) {
+                        this.lockTimer = 0;
+                        this.lockResetCount = 0;
+                        sfx.rotate();
+                    }
+                });
+            }
+
+            showActionBanner(isPlayer, text) {
+                const el = document.getElementById(isPlayer ? 'player-action-text' : 'cpu-action-text');
+                el.textContent = text;
+                el.style.opacity = '1';
+                clearTimeout(el._hideTimer);
+                el._hideTimer = setTimeout(() => {
+                    el.style.opacity = '0';
+                }, 950);
+            }
+
+            handleAttackResult(isPlayer, res) {
+                if (res.cleared > 0) {
+                    sfx.clear(res.cleared);
+                    let label = '';
+                    if (res.tspin === 'FULL') {
+                        label = ['', 'T-SPIN SINGLE!', 'T-SPIN DOUBLE!', 'T-SPIN TRIPLE!'][res.cleared] || 'T-SPIN!';
+                    } else if (res.tspin === 'MINI') {
+                        label = 'T-SPIN MINI!';
+                    } else if (res.cleared === 4) {
+                        label = 'TETRIS!';
+                    } else if (res.cleared >= 2) {
+                        label = `${res.cleared} LINES!`;
+                    }
+                    if (res.b2b && label) label = 'B2B ' + label;
+                    if (res.attack > 0) {
+                        label = label ? `${label} (+${res.attack})` : `ATTACK +${res.attack}`;
+                    }
+                    if (label) {
+                        this.showActionBanner(isPlayer, label);
+                    }
+                }
+
+                if (res.attack > 0) {
+                    sfx.damage();
+                    if (isPlayer) {
+                        this.cpuBoard.pendingGarbage += res.attack;
+                    } else {
+                        this.playerBoard.pendingGarbage += res.attack;
+                    }
+                }
+
+                this.updateBoardStats();
+            }
+
+            updateBoardStats() {
+                document.getElementById('player-lines').textContent = this.playerBoard.lines;
+                document.getElementById('player-combo').textContent = Math.max(0, this.playerBoard.combo);
+
+                // お邪魔バーは10段を100%として表示（10段以上溜まると10段ずつ出現）
+                const pGarbagePct = Math.min(100, (this.playerBoard.pendingGarbage / 10) * 100);
+                const cGarbagePct = Math.min(100, (this.cpuBoard.pendingGarbage / 10) * 100);
+                document.getElementById('player-garbage-bar').style.height = `${pGarbagePct}%`;
+                document.getElementById('cpu-garbage-bar').style.height = `${cGarbagePct}%`;
+
+                const pWrap = document.getElementById('player-board-wrap');
+                if (this.playerBoard.pendingGarbage >= 4) pWrap.classList.add('danger-border');
+                else pWrap.classList.remove('danger-border');
+
+                const cWrap = document.getElementById('cpu-board-wrap');
+                if (this.cpuBoard.pendingGarbage >= 4) cWrap.classList.add('danger-border');
+                else cWrap.classList.remove('danger-border');
+            }
+
+            triggerPlayerDeathSequence() {
+                if (this.isDying) return;
+                this.isDying = true;
+                this.deathAnimProgress = 0;
+                sfx.lose();
+                this.showActionBanner(true, 'GAME OVER...');
+
+                // 約2秒間の死亡演出（下から順に盤面がグレーアウトしていく）
+                const duration = 2000;
+                const start = performance.now();
+
+                const animateDeath = (now) => {
+                    const elapsed = now - start;
+                    this.deathAnimProgress = Math.min(1, elapsed / duration);
+                    const rowsToGray = Math.floor(this.deathAnimProgress * ROWS);
+
+                    for (let r = ROWS - 1; r >= ROWS - rowsToGray; r--) {
+                        for (let c = 0; c < COLS; c++) {
+                            if (this.playerBoard.grid[r][c] !== 0) {
+                                this.playerBoard.grid[r][c] = 'G';
+                            }
+                        }
+                    }
+
+                    this.renderAll();
+
+                    if (elapsed < duration) {
+                        requestAnimationFrame(animateDeath);
+                    } else {
+                        this.isRunning = false;
+                        this.isDying = false;
+                        this.showGameOverModal();
+                    }
+                };
+
+                requestAnimationFrame(animateDeath);
+            }
+
+            showGameOverModal() {
+                document.getElementById('modal-badge').textContent = 'BATTLE RESULT';
+                document.getElementById('modal-title').textContent = 'DEFEAT...';
+                document.getElementById('modal-desc').textContent = '強敵CPUに押し切られてしまった！難易度や戦術を見直して連勝記録の更新を目指そう！';
+                document.getElementById('modal-stats').classList.remove('hidden');
+                document.getElementById('stat-wins').textContent = `${this.winStreak} 勝`;
+                document.getElementById('stat-next-lv').textContent = `LV. ${this.winStreak + 1}`;
+                document.getElementById('modal-action-btn').textContent = 'もう一度挑戦する';
+                document.getElementById('overlay-modal').classList.remove('hidden');
+            }
+
+            loop(timestamp) {
+                if (!this.isRunning) return;
+                const dt = timestamp - this.lastTime;
+                this.lastTime = timestamp;
+
+                if (this.isDying) return;
+
+                // プレイヤー入力のDAS/ARR処理（回転中でも滑らかに横移動）
+                if (this.dasDir !== 0) {
+                    this.dasTimer += dt;
+                    if (this.dasTimer >= this.DAS_DELAY) {
+                        this.arrTimer += dt;
+                        while (this.arrTimer >= this.ARR_INTERVAL) {
+                            this.arrTimer -= this.ARR_INTERVAL;
+                            if (this.playerBoard.move(this.dasDir, 0)) {
+                                sfx.move();
+                                this.resetLockDelayIfGrounded();
+                            }
+                        }
+                    }
+                }
+
+                // ソフトドロップ長押し処理
+                if (this.softDropActive) {
+                    this.softDropTimer += dt;
+                    if (this.softDropTimer >= 45) {
+                        this.softDropTimer = 0;
+                        if (this.playerBoard.move(0, 1)) {
+                            sfx.move();
+                            this.gravityTimer = 0;
+                        }
+                    }
+                }
+
+                // プレイヤー自然落下 & 接地時の0.5秒ロック猶予（回転・移動でリセット）
+                if (this.isPlayerGrounded()) {
+                    this.lockTimer += dt;
+                    if (this.lockTimer >= this.LOCK_DELAY) {
+                        this.lockTimer = 0;
+                        this.lockResetCount = 0;
+                        const res = this.playerBoard.lockPiece();
+                        this.handleAttackResult(true, res);
+                    }
+                } else {
+                    this.lockTimer = 0;
+                    this.gravityTimer += dt;
+                    if (this.gravityTimer >= this.gravityInterval) {
+                        this.gravityTimer = 0;
+                        this.playerBoard.move(0, 1);
+                    }
+                }
+
+                // CPU思考・行動ステップ
+                this.cpuAI.step(dt, (res) => {
+                    this.handleAttackResult(false, res);
+                });
+
+                // 勝敗チェック
+                if (this.playerBoard.dead) {
+                    this.triggerPlayerDeathSequence();
+                    return;
+                }
+
+                if (this.cpuBoard.dead) {
+                    // CPU撃破！連勝数を増やして即座に次のレベルCPUが登場
+                    this.winStreak++;
+                    sfx.win();
+                    this.showActionBanner(true, `K.O.! ${this.winStreak}連勝!`);
+                    this.setupNextCPU();
+                }
+
+                this.updateBoardStats();
+                this.renderAll();
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            drawBlock(ctx, x, y, color, size = BLOCK_SIZE, alpha = 1) {
+                if (!color) return;
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.fillStyle = color;
+                ctx.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+
+                // ハイライト立体感
+                ctx.fillStyle = 'rgba(255,255,255,0.25)';
+                ctx.fillRect(x * size + 1, y * size + 1, size - 2, 3);
+                ctx.restore();
+            }
+
+            drawBoard(ctx, board, isPlayer = false) {
+                ctx.clearRect(0, 0, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+
+                // グリッド線
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+                ctx.lineWidth = 1;
+                for (let r = 0; r <= ROWS; r++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, r * BLOCK_SIZE);
+                    ctx.lineTo(COLS * BLOCK_SIZE, r * BLOCK_SIZE);
+                    ctx.stroke();
+                }
+                for (let c = 0; c <= COLS; c++) {
+                    ctx.beginPath();
+                    ctx.moveTo(c * BLOCK_SIZE, 0);
+                    ctx.lineTo(c * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+                    ctx.stroke();
+                }
+
+                // 固定済みブロック
+                for (let r = 0; r < ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const cell = board.grid[r][c];
+                        if (cell !== 0) {
+                            this.drawBlock(ctx, c, r, COLORS[cell]);
+                        }
+                    }
+                }
+
+                // 操作中ミノ & ゴースト
+                if (!board.dead && !this.isDying && board.current) {
+                    const ghostY = board.getGhostY();
+                    const shape = board.current.shape;
+                    const color = COLORS[board.current.type];
+
+                    for (let r = 0; r < shape.length; r++) {
+                        for (let c = 0; c < shape[r].length; c++) {
+                            if (!shape[r][c]) continue;
+                            if (ghostY + r >= 0) {
+                                this.drawBlock(ctx, board.current.x + c, ghostY + r, color, BLOCK_SIZE, 0.22);
+                            }
+                            if (board.current.y + r >= 0) {
+                                this.drawBlock(ctx, board.current.x + c, board.current.y + r, color, BLOCK_SIZE, 1);
+                            }
+                        }
+                    }
+                }
+
+                // プレイヤー死亡演出時の暗転オーバーレイ
+                if (isPlayer && this.isDying) {
+                    ctx.fillStyle = `rgba(15, 23, 42, ${this.deathAnimProgress * 0.65})`;
+                    ctx.fillRect(0, 0, COLS * BLOCK_SIZE, ROWS * BLOCK_SIZE);
+                }
+            }
+
+            drawMiniPiece(ctx, type, offsetY = 0) {
+                if (!type) return;
+                const shape = SHAPES[type];
+                const color = COLORS[type];
+                const size = 14;
+                const pieceW = shape[0].length * size;
+                const pieceH = shape.length * size;
+                const startX = (64 - pieceW) / 2;
+                const startY = offsetY + (64 - pieceH) / 2;
+
+                for (let r = 0; r < shape.length; r++) {
+                    for (let c = 0; c < shape[r].length; c++) {
+                        if (!shape[r][c]) continue;
+                        ctx.fillStyle = color;
+                        ctx.fillRect(startX + c * size + 1, startY + r * size + 1, size - 2, size - 2);
+                    }
+                }
+            }
+
+            renderAll() {
+                this.drawBoard(this.playerCtx, this.playerBoard, true);
+                this.drawBoard(this.cpuCtx, this.cpuBoard, false);
+
+                // Player HOLD & NEXT
+                this.holdCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.holdCtx, this.playerBoard.holdPiece, 0);
+
+                this.nextCtx.clearRect(0, 0, 64, 192);
+                for (let i = 0; i < 3; i++) {
+                    this.drawMiniPiece(this.nextCtx, this.playerBoard.nextQueue[i], i * 62);
+                }
+
+                // CPU HOLD & NEXT
+                this.cpuHoldCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.cpuHoldCtx, this.cpuBoard.holdPiece, 0);
+
+                this.cpuNextCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.cpuNextCtx, this.cpuBoard.nextQueue[0], 0);
+            }
+        }
+
+        window.onload = () => {
+            new GameManager();
+        };
+    </script>
+</body>
+</html>
