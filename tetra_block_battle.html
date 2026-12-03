@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>TETRA BLOCK BATTLE - 対戦落ち物パズル</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top, #0f172a 0%, #020617 100%);
+            color: #f8fafc;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            overflow-x: hidden;
+        }
+        .font-cyber {
+            font-family: 'Orbitron', sans-serif;
+        }
+        canvas {
+            display: block;
+            border-radius: 0.5rem;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.6);
+        }
+        .ctrl-btn {
+            background: linear-gradient(180deg, rgba(51, 65, 85, 0.9) 0%, rgba(30, 41, 59, 0.95) 100%);
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            box-shadow: 0 4px 0 rgba(15, 23, 42, 0.9);
+            transition: transform 0.06s ease, box-shadow 0.06s ease;
+        }
+        .ctrl-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(15, 23, 42, 0.9);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(56, 189, 248, 0.35); }
+            50% { box-shadow: 0 0 24px rgba(56, 189, 248, 0.7); }
+        }
+        .streak-badge {
+            animation: pulseGlow 2.4s infinite;
+        }
+        @keyframes shakeBoard {
+            0%, 100% { transform: translate(0, 0); }
+            20% { transform: translate(-4px, 2px); }
+            40% { transform: translate(4px, -2px); }
+            60% { transform: translate(-3px, -1px); }
+            80% { transform: translate(3px, 1px); }
+        }
+        .board-shake {
+            animation: shakeBoard 0.25s ease-in-out;
+        }
+        @keyframes popText {
+            0% { transform: scale(0.6) translateY(8px); opacity: 0; }
+            25% { transform: scale(1.1) translateY(0); opacity: 1; }
+            80% { transform: scale(1) translateY(-4px); opacity: 1; }
+            100% { transform: scale(0.95) translateY(-10px); opacity: 0; }
+        }
+        .action-banner {
+            animation: popText 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- トップステータスバー -->
+    <header class="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 glass-panel rounded-2xl px-4 py-2.5 mb-2">
+        <div class="flex items-center gap-2.5">
+            <div class="w-3 h-3 rounded-full bg-cyan-400 animate-ping"></div>
+            <h1 class="font-cyber text-base sm:text-xl font-black tracking-wider bg-gradient-to-r from-cyan-400 via-sky-300 to-purple-400 bg-clip-text text-transparent">
+                TETRA BLOCK BATTLE
+            </h1>
+        </div>
+
+        <div class="flex items-center gap-3 sm:gap-5">
+            <!-- 連勝数 -->
+            <div class="streak-badge flex items-center gap-2 bg-slate-900/90 border border-cyan-500/40 rounded-xl px-3 py-1">
+                <span class="text-[10px] sm:text-xs font-bold text-cyan-300 tracking-widest">WIN STREAK</span>
+                <span id="streak-count" class="font-cyber text-lg sm:text-2xl font-black text-white">0</span>
+            </div>
+            <!-- 自己ベスト -->
+            <div class="hidden sm:flex items-center gap-2 bg-slate-900/70 border border-slate-700 rounded-xl px-3 py-1">
+                <span class="text-xs font-bold text-amber-400">BEST</span>
+                <span id="best-streak" class="font-cyber text-lg font-bold text-amber-200">0</span>
+            </div>
+            <!-- CPUレベル / スピード -->
+            <div class="flex items-center gap-2 bg-slate-900/70 border border-rose-500/30 rounded-xl px-3 py-1">
+                <span class="text-[10px] sm:text-xs font-bold text-rose-400">CPU</span>
+                <span id="cpu-level-badge" class="font-cyber text-xs sm:text-sm font-extrabold text-rose-200">NORMAL 1.0x</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- メイン対戦エリア -->
+    <main class="w-full max-w-5xl flex-1 flex flex-col lg:flex-row items-center justify-center gap-3 sm:gap-6 my-auto">
+
+        <!-- プレイヤー側エリア -->
+        <section class="flex items-start justify-center gap-2 sm:gap-3">
+            <!-- HOLD & ステータス -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-xl p-1.5 text-center">
+                    <div class="text-[10px] font-bold text-slate-400 tracking-wider mb-1">HOLD</div>
+                    <canvas id="player-hold-canvas" width="64" height="64" class="mx-auto bg-slate-950/80"></canvas>
+                </div>
+
+                <div class="glass-panel rounded-xl p-2 text-center">
+                    <div class="text-[10px] font-bold text-slate-400">SCORE</div>
+                    <div id="player-score" class="font-cyber text-xs sm:text-sm font-bold text-cyan-300 mt-0.5">0</div>
+                </div>
+
+                <div class="glass-panel rounded-xl p-2 text-center">
+                    <div class="text-[10px] font-bold text-slate-400">LINES</div>
+                    <div id="player-lines" class="font-cyber text-xs sm:text-sm font-bold text-slate-200 mt-0.5">0</div>
+                </div>
+
+                <button id="pause-btn" type="button" class="glass-panel hover:bg-slate-800 text-slate-300 text-xs font-bold py-2 rounded-xl transition">
+                    PAUSE
+                </button>
+            </div>
+
+            <!-- プレイヤー盤面 + お邪魔ゲージ -->
+            <div id="player-board-wrapper" class="relative glass-panel p-1.5 sm:p-2 rounded-2xl flex items-end gap-1.5">
+                <!-- 予告お邪魔ゲージ -->
+                <div class="w-2.5 sm:w-3 h-[360px] sm:h-[440px] bg-slate-950 rounded-full overflow-hidden flex flex-col justify-end border border-slate-800 relative">
+                    <div id="player-garbage-bar" class="w-full bg-gradient-to-t from-rose-600 via-red-500 to-amber-400 transition-all duration-150" style="height: 0%"></div>
+                </div>
+
+                <div class="relative">
+                    <div class="text-center text-[11px] font-cyber font-bold text-cyan-300 tracking-widest mb-1">YOU</div>
+                    <canvas id="player-canvas" class="bg-slate-950 border border-slate-800 shadow-inner"></canvas>
+                    <!-- アクション通知バナー -->
+                    <div id="player-banner-container" class="pointer-events-none absolute inset-0 flex items-center justify-center"></div>
+                    <!-- 死亡演出オーバーレイ -->
+                    <div id="player-ko-overlay" class="hidden pointer-events-none absolute inset-0 bg-slate-950/0 transition-colors duration-1000 flex flex-col items-center justify-center rounded-lg">
+                        <div class="font-cyber text-2xl sm:text-3xl font-black text-rose-500 tracking-widest drop-shadow-[0_2px_10px_rgba(244,63,94,0.8)]">
+                            GAME OVER
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- NEXT キュー -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-xl p-1.5 text-center">
+                    <div class="text-[10px] font-bold text-slate-400 tracking-wider mb-1">NEXT</div>
+                    <canvas id="player-next-canvas" width="64" height="192" class="mx-auto bg-slate-950/80"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- VS バッジ（PC表示） -->
+        <div class="hidden lg:flex flex-col items-center justify-center gap-1">
+            <div class="font-cyber text-2xl font-black text-slate-600 italic">VS</div>
+            <div id="tactic-indicator" class="text-[10px] font-bold text-amber-400/90 bg-slate-900/90 border border-amber-500/30 px-2.5 py-1 rounded-full">
+                STYLE: DT-CANNON
+            </div>
+        </div>
+
+        <!-- CPU側エリア -->
+        <section class="flex items-start justify-center gap-2 sm:gap-3">
+            <!-- CPU 盤面 + お邪魔ゲージ -->
+            <div id="cpu-board-wrapper" class="relative glass-panel p-1.5 sm:p-2 rounded-2xl flex items-end gap-1.5">
+                <div class="w-2.5 sm:w-3 h-[280px] sm:h-[440px] bg-slate-950 rounded-full overflow-hidden flex flex-col justify-end border border-slate-800">
+                    <div id="cpu-garbage-bar" class="w-full bg-gradient-to-t from-rose-600 via-red-500 to-amber-400 transition-all duration-150" style="height: 0%"></div>
+                </div>
+
+                <div class="relative">
+                    <div class="flex items-center justify-between px-1 mb-1">
+                        <span class="text-[11px] font-cyber font-bold text-rose-400 tracking-widest">CPU</span>
+                        <span id="cpu-tactic-tag" class="text-[9px] font-bold text-amber-300 bg-rose-950/80 px-1.5 py-0.5 rounded">AI</span>
+                    </div>
+                    <canvas id="cpu-canvas" class="bg-slate-950 border border-slate-800 shadow-inner"></canvas>
+                    <!-- CPUアクションバナー -->
+                    <div id="cpu-banner-container" class="pointer-events-none absolute inset-0 flex items-center justify-center"></div>
+                    <!-- CPU撃破エフェクトオーバーレイ -->
+                    <div id="cpu-ko-overlay" class="hidden pointer-events-none absolute inset-0 bg-cyan-500/25 backdrop-blur-[2px] flex flex-col items-center justify-center rounded-lg">
+                        <div class="font-cyber text-2xl sm:text-3xl font-black text-amber-300 drop-shadow-lg animate-bounce">K.O.!!</div>
+                        <div class="text-xs font-bold text-white bg-slate-900/80 px-2.5 py-1 rounded-full mt-1">NEXT RIVAL!</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CPU HOLD & NEXT & 撃破数 -->
+            <div class="flex flex-col gap-2 w-16 sm:w-20">
+                <div class="glass-panel rounded-xl p-1.5 text-center">
+                    <div class="text-[10px] font-bold text-slate-400 tracking-wider mb-1">CPU HOLD</div>
+                    <canvas id="cpu-hold-canvas" width="64" height="64" class="mx-auto bg-slate-950/80"></canvas>
+                </div>
+                <div class="glass-panel rounded-xl p-1.5 text-center">
+                    <div class="text-[10px] font-bold text-slate-400 tracking-wider mb-1">CPU NEXT</div>
+                    <canvas id="cpu-next-canvas" width="64" height="64" class="mx-auto bg-slate-950/80"></canvas>
+                </div>
+                <div class="glass-panel rounded-xl p-2 text-center">
+                    <div class="text-[10px] font-bold text-slate-400">K.O.</div>
+                    <div id="cpu-ko-count" class="font-cyber text-sm font-bold text-rose-400 mt-0.5">0</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- モバイル・タッチ用コントローラー -->
+    <footer class="w-full max-w-md lg:hidden mt-2">
+        <div class="grid grid-cols-5 gap-1.5">
+            <button type="button" id="btn-left" class="ctrl-btn rounded-xl py-3.5 font-bold text-lg text-slate-100">◀</button>
+            <button type="button" id="btn-down" class="ctrl-btn rounded-xl py-3.5 font-bold text-lg text-slate-100">▼</button>
+            <button type="button" id="btn-right" class="ctrl-btn rounded-xl py-3.5 font-bold text-lg text-slate-100">▶</button>
+            <button type="button" id="btn-rot-l" class="ctrl-btn rounded-xl py-3.5 font-bold text-sm text-cyan-300">↺</button>
+            <button type="button" id="btn-rot-r" class="ctrl-btn rounded-xl py-3.5 font-bold text-sm text-cyan-300">↻</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-1.5">
+            <button type="button" id="btn-hold" class="ctrl-btn rounded-xl py-2.5 font-cyber text-xs font-bold text-amber-300">HOLD (C / SHIFT)</button>
+            <button type="button" id="btn-drop" class="ctrl-btn rounded-xl py-2.5 font-cyber text-xs font-bold text-rose-300">HARD DROP (SPACE)</button>
+        </div>
+    </footer>
+
+    <!-- PC操作ガイド -->
+    <div class="hidden lg:block text-xs text-slate-400 mt-2">
+        操作: <span class="text-slate-200 font-semibold">← →</span> 移動 / <span class="text-slate-200 font-semibold">↓</span> ソフトドロップ / <span class="text-slate-200 font-semibold">Space</span> ハードドロップ / <span class="text-slate-200 font-semibold">↑ or X</span> 右回転 / <span class="text-slate-200 font-semibold">Z</span> 左回転 / <span class="text-slate-200 font-semibold">C or Shift</span> ホールド
+    </div>
+
+    <!-- スタート / リザルトモーダル -->
+    <div id="overlay-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center border border-cyan-500/30">
+            <div class="inline-block px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 font-cyber text-xs font-bold tracking-widest mb-3">
+                ENDLESS FALLING-BLOCK BATTLE
+            </div>
+            <h1 id="modal-title" class="font-cyber text-2xl sm:text-3xl font-black text-white mb-2">
+                TETRA BLOCK BATTLE
+            </h1>
+            <p id="modal-desc" class="text-slate-300 text-sm mb-4 leading-relaxed">
+                4マスのブロックを組み合わせてラインを消す対戦落ち物パズル！<br>
+                CPUを倒しても盤面はそのままで次の強化CPUが即座に参戦。Tスピンや4ライン消し（QUAD）で連勝記録を伸ばそう！
+            </p>
+
+            <!-- 難易度（開始速度）セレクト -->
+            <div class="mb-5">
+                <div class="text-xs font-bold text-slate-400 mb-2 tracking-wider">モード選択（1勝ごとに速度+0.1x・戦術が進化！）</div>
+                <div class="grid grid-cols-3 gap-2" id="difficulty-selector">
+                    <button type="button" data-mode="easy" class="diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 hover:border-emerald-400 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-emerald-400">EASY</div>
+                        <div class="text-[11px] font-bold mt-0.5">0.5x / Tスピン</div>
+                    </button>
+                    <button type="button" data-mode="normal" class="diff-btn py-2.5 px-2 rounded-xl border-2 border-cyan-400 bg-cyan-950/60 text-white shadow-md shadow-cyan-500/20 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-cyan-300">NORMAL</div>
+                        <div class="text-[11px] font-bold mt-0.5">1.0x / DT砲構築</div>
+                    </button>
+                    <button type="button" data-mode="hard" class="diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 hover:border-rose-400 transition">
+                        <div class="font-cyber font-bold text-xs sm:text-sm text-rose-400">HARD</div>
+                        <div class="text-[11px] font-bold mt-0.5">1.5x / 相殺外し</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 戦績サマリー（ゲームオーバー時に表示） -->
+            <div id="result-stats" class="hidden grid grid-cols-2 gap-3 bg-slate-900/90 rounded-2xl p-4 mb-6 border border-slate-800">
+                <div>
+                    <div class="text-xs text-slate-400">今回の連勝数</div>
+                    <div id="final-streak" class="font-cyber text-2xl font-black text-cyan-400">0</div>
+                </div>
+                <div>
+                    <div class="text-xs text-slate-400">自己ベスト連勝</div>
+                    <div id="final-best" class="font-cyber text-2xl font-black text-amber-400">0</div>
+                </div>
+            </div>
+
+            <button id="start-btn" type="button" class="w-full py-3.5 rounded-2xl font-cyber font-black text-base tracking-wider text-slate-950 bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 hover:brightness-110 active:scale-[0.99] transition shadow-lg shadow-cyan-500/30">
+                BATTLE START
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * サウンドエフェクト生成器（Web Audio API）
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) this.ctx = new AudioContext();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playTone(freq, type, duration, vol = 0.08, slideTo = null) {
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    if (slideTo) {
+                        osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+                    }
+                    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch (e) {}
+            }
+            move() { this.playTone(220, 'triangle', 0.04, 0.04); }
+            rotate() { this.playTone(360, 'sine', 0.06, 0.06, 480); }
+            drop() { this.playTone(150, 'square', 0.08, 0.06, 70); }
+            hold() { this.playTone(300, 'sine', 0.08, 0.05, 420); }
+            clear(lines) {
+                const base = [0, 440, 554, 659, 880][lines] || 520;
+                this.playTone(base, 'triangle', 0.22, 0.1, base * 1.25);
+            }
+            garbage() { this.playTone(110, 'sawtooth', 0.18, 0.08, 65); }
+            ko() {
+                this.playTone(523, 'triangle', 0.12, 0.12);
+                setTimeout(() => this.playTone(659, 'triangle', 0.12, 0.12), 90);
+                setTimeout(() => this.playTone(784, 'triangle', 0.25, 0.14), 180);
+            }
+            gameover() {
+                this.playTone(320, 'sawtooth', 0.25, 0.1, 220);
+                setTimeout(() => this.playTone(220, 'sawtooth', 0.4, 0.1, 110), 220);
+            }
+        }
+        const sfx = new SoundFX();
+
+        /**
+         * ブロックパズル基本定数・ピース定義
+         */
+        const COLS = 10;
+        const ROWS = 20;
+        const HIDDEN_ROWS = 4;
+        const TOTAL_ROWS = ROWS + HIDDEN_ROWS;
+
+        const PIECE_TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+        const COLORS = {
+            I: '#06b6d4', // シアン
+            O: '#eab308', // イエロー
+            T: '#a855f7', // パープル
+            S: '#22c55e', // グリーン
+            Z: '#ef4444', // レッド
+            J: '#3b82f6', // ブルー
+            L: '#f97316', // オレンジ
+            G: '#64748b'  // お邪魔ブロック
+        };
+
+        const SHAPES = {
+            I: [
+                [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+                [[0,0,1,0],[0,0,1,0],[0,0,1,0],[0,0,1,0]],
+                [[0,0,0,0],[0,0,0,0],[1,1,1,1],[0,0,0,0]],
+                [[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]]
+            ],
+            O: [
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0]],
+                [[0,1,1,0],[0,1,1,0],[0,0,0,0]]
+            ],
+            T: [
+                [[0,1,0],[1,1,1],[0,0,0]],
+                [[0,1,0],[0,1,1],[0,1,0]],
+                [[0,0,0],[1,1,1],[0,1,0]],
+                [[0,1,0],[1,1,0],[0,1,0]]
+            ],
+            S: [
+                [[0,1,1],[1,1,0],[0,0,0]],
+                [[0,1,0],[0,1,1],[0,0,1]],
+                [[0,0,0],[0,1,1],[1,1,0]],
+                [[1,0,0],[1,1,0],[0,1,0]]
+            ],
+            Z: [
+                [[1,1,0],[0,1,1],[0,0,0]],
+                [[0,0,1],[0,1,1],[0,1,0]],
+                [[0,0,0],[1,1,0],[0,1,1]],
+                [[0,1,0],[1,1,0],[1,0,0]]
+            ],
+            J: [
+                [[1,0,0],[1,1,1],[0,0,0]],
+                [[0,1,1],[0,1,0],[0,1,0]],
+                [[0,0,0],[1,1,1],[0,0,1]],
+                [[0,1,0],[0,1,0],[1,1,0]]
+            ],
+            L: [
+                [[0,0,1],[1,1,1],[0,0,0]],
+                [[0,1,0],[0,1,0],[0,1,1]],
+                [[0,0,0],[1,1,1],[1,0,0]],
+                [[1,1,0],[0,1,0],[0,1,0]]
+            ]
+        };
+
+        // 回転補正テーブル
+        const JLSTZ_KICKS = {
+            '0>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+            '1>0': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+            '1>2': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+            '2>1': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+            '2>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]],
+            '3>2': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+            '3>0': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+            '0>3': [[0,0],[1,0],[1,1],[0,-2],[1,-2]]
+        };
+
+        const I_KICKS = {
+            '0>1': [[0,0],[-2,0],[1,0],[-2,-1],[1,2]],
+            '1>0': [[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+            '1>2': [[0,0],[-1,0],[2,0],[-1,2],[2,-1]],
+            '2>1': [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+            '2>3': [[0,0],[2,0],[-1,0],[2,1],[-1,-2]],
+            '3>2': [[0,0],[-2,0],[1,0],[-2,-1],[1,2]],
+            '3>0': [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+            '0>3': [[0,0],[-1,0],[2,0],[-1,2],[2,-1]]
+        };
+
+        /**
+         * プレイヤー・CPU共通のブロック盤面クラス
+         */
+        class BlockBoard {
+            constructor(isCPU = false) {
+                this.isCPU = isCPU;
+                this.reset();
+            }
+
+            reset() {
+                this.grid = Array.from({ length: TOTAL_ROWS }, () => Array(COLS).fill(null));
+                this.bag = [];
+                this.nextQueue = [];
+                for (let i = 0; i < 5; i++) this.nextQueue.push(this.drawFromBag());
+                this.holdPiece = null;
+                this.canHold = true;
+                this.score = 0;
+                this.lines = 0;
+                this.combo = -1;
+                this.b2b = false;
+                this.pendingGarbage = 0;
+                this.lastGarbageCol = Math.floor(Math.random() * COLS);
+                this.isDead = false;
+                this.lastActionWasRotate = false;
+                this.lastKickUsed = false;
+
+                // 接地ロック猶予（0.5秒 = 500ms、移動・回転で最大15回リセット）
+                this.lockTimer = 0;
+                this.lockResets = 0;
+
+                this.spawnPiece();
+            }
+
+            drawFromBag() {
+                if (this.bag.length === 0) {
+                    this.bag = [...PIECE_TYPES];
+                    for (let i = this.bag.length - 1; i > 0; i--) {
+                        const j = Math.floor(Math.random() * (i + 1));
+                        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+                    }
+                }
+                return this.bag.pop();
+            }
+
+            spawnPiece() {
+                const type = this.nextQueue.shift();
+                this.nextQueue.push(this.drawFromBag());
+                this.current = {
+                    type,
+                    rot: 0,
+                    x: 3,
+                    y: HIDDEN_ROWS - 2
+                };
+                this.canHold = true;
+                this.lastActionWasRotate = false;
+                this.lastKickUsed = false;
+                this.lockTimer = 0;
+                this.lockResets = 0;
+
+                if (!this.isValid(this.current.type, this.current.rot, this.current.x, this.current.y)) {
+                    this.current.y -= 1;
+                    if (!this.isValid(this.current.type, this.current.rot, this.current.x, this.current.y)) {
+                        this.isDead = true;
+                    }
+                }
+            }
+
+            getMatrix(type = this.current.type, rot = this.current.rot) {
+                return SHAPES[type][rot];
+            }
+
+            isValid(type, rot, px, py) {
+                const mat = SHAPES[type][rot];
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const gx = px + c;
+                        const gy = py + r;
+                        if (gx < 0 || gx >= COLS || gy >= TOTAL_ROWS) return false;
+                        if (gy >= 0 && this.grid[gy][gx] !== null) return false;
+                    }
+                }
+                return true;
+            }
+
+            isGrounded() {
+                if (!this.current || this.isDead) return false;
+                return !this.isValid(this.current.type, this.current.rot, this.current.x, this.current.y + 1);
+            }
+
+            resetLockDelay() {
+                if (this.lockResets < 15) {
+                    this.lockTimer = 0;
+                    this.lockResets++;
+                }
+            }
+
+            move(dx, dy) {
+                if (this.isDead) return false;
+                if (this.isValid(this.current.type, this.current.rot, this.current.x + dx, this.current.y + dy)) {
+                    this.current.x += dx;
+                    this.current.y += dy;
+                    this.lastActionWasRotate = false;
+                    if (dx !== 0) {
+                        this.resetLockDelay();
+                    } else if (dy > 0) {
+                        this.lockTimer = 0;
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            rotate(dir) {
+                if (this.isDead || this.current.type === 'O') return false;
+                const oldRot = this.current.rot;
+                const newRot = (oldRot + dir + 4) % 4;
+                const key = `${oldRot}>${newRot}`;
+                const kicks = this.current.type === 'I' ? I_KICKS[key] : JLSTZ_KICKS[key];
+
+                for (let i = 0; i < kicks.length; i++) {
+                    const [kx, ky] = kicks[i];
+                    const nx = this.current.x + kx;
+                    const ny = this.current.y - ky;
+                    if (this.isValid(this.current.type, newRot, nx, ny)) {
+                        this.current.rot = newRot;
+                        this.current.x = nx;
+                        this.current.y = ny;
+                        this.lastActionWasRotate = true;
+                        this.lastKickUsed = (i > 0);
+                        this.resetLockDelay();
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            hold() {
+                if (this.isDead || !this.canHold) return false;
+                const currentType = this.current.type;
+                if (this.holdPiece === null) {
+                    this.holdPiece = currentType;
+                    this.spawnPiece();
+                } else {
+                    const swapType = this.holdPiece;
+                    this.holdPiece = currentType;
+                    this.current = {
+                        type: swapType,
+                        rot: 0,
+                        x: 3,
+                        y: HIDDEN_ROWS - 2
+                    };
+                    this.lockTimer = 0;
+                    this.lockResets = 0;
+                    if (!this.isValid(this.current.type, this.current.rot, this.current.x, this.current.y)) {
+                        this.isDead = true;
+                    }
+                }
+                this.canHold = false;
+                this.lastActionWasRotate = false;
+                return true;
+            }
+
+            getGhostY() {
+                let gy = this.current.y;
+                while (this.isValid(this.current.type, this.current.rot, this.current.x, gy + 1)) {
+                    gy++;
+                }
+                return gy;
+            }
+
+            hardDrop() {
+                if (this.isDead) return null;
+                let dropped = 0;
+                while (this.move(0, 1)) {
+                    dropped++;
+                }
+                this.score += dropped * 2;
+                return this.lockPiece();
+            }
+
+            checkTTwist() {
+                if (this.current.type !== 'T' || !this.lastActionWasRotate) return 'NONE';
+                const cx = this.current.x + 1;
+                const cy = this.current.y + 1;
+                const corners = [
+                    [cx - 1, cy - 1],
+                    [cx + 1, cy - 1],
+                    [cx - 1, cy + 1],
+                    [cx + 1, cy + 1]
+                ];
+                let occupied = 0;
+                for (const [x, y] of corners) {
+                    if (x < 0 || x >= COLS || y >= TOTAL_ROWS || (y >= 0 && this.grid[y][x] !== null)) {
+                        occupied++;
+                    }
+                }
+                if (occupied < 3) return 'NONE';
+
+                const frontOffsets = [
+                    [[-1, -1], [1, -1]],
+                    [[1, -1], [1, 1]],
+                    [[-1, 1], [1, 1]],
+                    [[-1, -1], [-1, 1]]
+                ][this.current.rot];
+
+                let frontOccupied = 0;
+                for (const [fx, fy] of frontOffsets) {
+                    const x = cx + fx;
+                    const y = cy + fy;
+                    if (x < 0 || x >= COLS || y >= TOTAL_ROWS || (y >= 0 && this.grid[y][x] !== null)) {
+                        frontOccupied++;
+                    }
+                }
+
+                if (frontOccupied === 2 || this.lastKickUsed) return 'FULL';
+                return 'MINI';
+            }
+
+            lockPiece() {
+                const ttwist = this.checkTTwist();
+                const mat = this.getMatrix();
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const gx = this.current.x + c;
+                        const gy = this.current.y + r;
+                        if (gy >= 0 && gy < TOTAL_ROWS && gx >= 0 && gx < COLS) {
+                            this.grid[gy][gx] = this.current.type;
+                        }
+                    }
+                }
+
+                // ライン消去判定
+                let cleared = 0;
+                for (let r = TOTAL_ROWS - 1; r >= 0; r--) {
+                    if (this.grid[r].every(cell => cell !== null)) {
+                        this.grid.splice(r, 1);
+                        this.grid.unshift(Array(COLS).fill(null));
+                        cleared++;
+                        r++;
+                    }
+                }
+
+                let attack = 0;
+                let receivedGarbage = 0;
+
+                if (cleared > 0) {
+                    this.lines += cleared;
+                    this.combo++;
+
+                    const isSpecial = (cleared === 4) || (ttwist !== 'NONE');
+
+                    // 基本火力
+                    if (ttwist === 'FULL') {
+                        attack = [0, 2, 4, 6][cleared] || 0;
+                    } else if (ttwist === 'MINI') {
+                        attack = [0, 0, 1, 2][cleared] || 0;
+                    } else {
+                        attack = [0, 0, 1, 2, 4][cleared] || 0;
+                    }
+
+                    // B2Bボーナス (+1)
+                    if (isSpecial && this.b2b) {
+                        attack += 1;
+                    }
+                    this.b2b = isSpecial;
+
+                    // REN（コンボ）ボーナス
+                    if (this.combo >= 1) {
+                        if (cleared === 1 && ttwist === 'NONE') {
+                            const singleRenTable = [0, 0, 1, 1, 1, 2];
+                            attack += singleRenTable[Math.min(this.combo, singleRenTable.length - 1)];
+                        } else {
+                            const renTable = [0, 0, 1, 1, 2, 2, 3, 3];
+                            attack += renTable[Math.min(this.combo, renTable.length - 1)];
+                        }
+                    }
+
+                    // 1ライン通常消しは最大2段までキャップ
+                    if (cleared === 1 && ttwist === 'NONE' && attack > 2) {
+                        attack = 2;
+                    }
+
+                    // スコア加算
+                    const basePts = [0, 100, 300, 500, 800][cleared] || 0;
+                    this.score += (ttwist !== 'NONE' ? basePts * 2 : basePts) + Math.max(0, this.combo) * 50;
+
+                    // お邪魔相殺
+                    if (this.pendingGarbage > 0 && attack > 0) {
+                        const offset = Math.min(this.pendingGarbage, attack);
+                        this.pendingGarbage -= offset;
+                        attack -= offset;
+                    }
+                } else {
+                    // ラインを消せなかった場合、コンボをリセットし待機中のお邪魔をせり上げ（1回最大10段まで）
+                    this.combo = -1;
+                    if (this.pendingGarbage > 0) {
+                        const amount = Math.min(this.pendingGarbage, 10);
+                        this.pendingGarbage -= amount;
+                        receivedGarbage = amount;
+                        this.applyGarbage(amount);
+                    }
+                }
+
+                this.spawnPiece();
+                return { cleared, attack, ttwist, b2b: this.b2b, combo: this.combo, receivedGarbage };
+            }
+
+            applyGarbage(lines) {
+                // 穴バラ仕様（約35%の確率で穴の位置がズレる）
+                let holeCol = this.lastGarbageCol;
+                if (Math.random() < 0.5) {
+                    holeCol = Math.floor(Math.random() * COLS);
+                }
+
+                for (let i = 0; i < lines; i++) {
+                    if (i > 0 && Math.random() < 0.35) {
+                        let nextCol = Math.floor(Math.random() * (COLS - 1));
+                        if (nextCol >= holeCol) nextCol++;
+                        holeCol = nextCol;
+                    }
+                    const topRow = this.grid.shift();
+                    if (topRow.some(c => c !== null)) {
+                        this.isDead = true;
+                    }
+                    const garbageRow = Array.from({ length: COLS }, (_, idx) => idx === holeCol ? null : 'G');
+                    this.grid.push(garbageRow);
+                }
+                this.lastGarbageCol = holeCol;
+            }
+        }
+
+        /**
+         * 戦術進化型 CPU AI
+         */
+        class BattleAI {
+            constructor(board, difficulty = 'normal', streak = 0) {
+                this.board = board;
+                this.difficulty = difficulty;
+                this.streak = streak;
+                this.targetMove = null;
+                this.thinkTimer = 0;
+            }
+
+            setParams(difficulty, streak) {
+                this.difficulty = difficulty;
+                this.streak = streak;
+            }
+
+            getThinkDelay() {
+                const baseSpeed = this.difficulty === 'easy' ? 0.5 : (this.difficulty === 'hard' ? 1.5 : 1.0);
+                const mult = baseSpeed + this.streak * 0.1;
+                return Math.max(85, Math.round(330 / mult));
+            }
+
+            step(dt) {
+                if (this.board.isDead) return null;
+                this.thinkTimer += dt;
+                const delay = this.getThinkDelay();
+                if (this.thinkTimer < delay) return null;
+                this.thinkTimer = 0;
+
+                if (!this.targetMove) {
+                    this.targetMove = this.computeBestMove();
+                    if (!this.targetMove) {
+                        return this.board.hardDrop();
+                    }
+                    if (this.targetMove.useHold && this.board.canHold) {
+                        this.board.hold();
+                        this.targetMove = null;
+                        return null;
+                    }
+                }
+
+                // 目標回転へ合わせる
+                if (this.board.current.rot !== this.targetMove.rot) {
+                    const diff = (this.targetMove.rot - this.board.current.rot + 4) % 4;
+                    this.board.rotate(diff === 3 ? -1 : 1);
+                    return null;
+                }
+
+                // 目標X座標へ移動
+                if (this.board.current.x < this.targetMove.x) {
+                    if (!this.board.move(1, 0)) {
+                        this.targetMove = null;
+                        return this.board.hardDrop();
+                    }
+                    return null;
+                }
+                if (this.board.current.x > this.targetMove.x) {
+                    if (!this.board.move(-1, 0)) {
+                        this.targetMove = null;
+                        return this.board.hardDrop();
+                    }
+                    return null;
+                }
+
+                // 潜り込み回転入れがある場合は接地まで落として回転
+                if (this.targetMove.finalTwist !== 0) {
+                    while (this.board.move(0, 1)) {}
+                    this.board.rotate(this.targetMove.finalTwist);
+                }
+
+                this.targetMove = null;
+                return this.board.hardDrop();
+            }
+
+            computeBestMove() {
+                const curType = this.board.current.type;
+                const holdType = this.board.holdPiece || this.board.nextQueue[0];
+                const nextType = this.board.nextQueue[0];
+
+                const holesBefore = this.countHoles(this.board.grid);
+                const maxHBefore = this.getMaxHeight(this.board.grid);
+
+                let candidates = this.getPlacementsForPiece(this.board.grid, curType, false, nextType, holesBefore, maxHBefore);
+
+                if (this.board.canHold && holdType && holdType !== curType) {
+                    const afterHoldNext = this.board.holdPiece ? this.board.nextQueue[0] : this.board.nextQueue[1];
+                    const holdCandidates = this.getPlacementsForPiece(this.board.grid, holdType, true, afterHoldNext, holesBefore, maxHBefore);
+                    candidates = candidates.concat(holdCandidates);
+                }
+
+                if (candidates.length === 0) return null;
+                candidates.sort((a, b) => b.score - a.score);
+
+                const mistakeChance = Math.max(0.06, 0.30 - this.streak * 0.03);
+                if (candidates.length > 1 && Math.random() < mistakeChance) {
+                    const idx = Math.min(candidates.length - 1, Math.random() < 0.7 ? 1 : 2);
+                    return candidates[idx];
+                }
+                return candidates[0];
+            }
+
+            getPlacementsForPiece(grid, pieceType, useHold, nextPieceType, holesBefore, maxHBefore) {
+                const results = [];
+                const rots = pieceType === 'O' ? 1 : (pieceType === 'I' || pieceType === 'S' || pieceType === 'Z' ? 2 : 4);
+
+                for (let rot = 0; rot < rots; rot++) {
+                    for (let x = -2; x < COLS + 1; x++) {
+                        const simNormal = this.simulateDrop(grid, pieceType, rot, x, 0);
+                        if (simNormal) {
+                            let totalScore = this.evaluateState(simNormal, pieceType, holesBefore, maxHBefore);
+                            if (nextPieceType && totalScore > -4000) {
+                                totalScore += this.bestNextBonus(simNormal.grid, nextPieceType) * 0.45;
+                            }
+                            results.push({ x, rot, useHold, finalTwist: 0, score: totalScore });
+                        }
+
+                        if (pieceType === 'T') {
+                            for (const twist of [-1, 1]) {
+                                const simTwist = this.simulateDrop(grid, pieceType, rot, x, twist);
+                                if (simTwist && simTwist.ttwist !== 'NONE') {
+                                    let totalScore = this.evaluateState(simTwist, pieceType, holesBefore, maxHBefore);
+                                    if (nextPieceType) {
+                                        totalScore += this.bestNextBonus(simTwist.grid, nextPieceType) * 0.45;
+                                    }
+                                    results.push({ x, rot, useHold, finalTwist: twist, score: totalScore });
+                                }
+                            }
+                        }
+                    }
+                }
+                return results;
+            }
+
+            bestNextBonus(grid, nextPiece) {
+                let best = -9999;
+                const rots = nextPiece === 'O' ? 1 : 4;
+                for (let rot = 0; rot < rots; rot++) {
+                    for (let x = -1; x < COLS; x++) {
+                        const sim = this.simulateDrop(grid, nextPiece, rot, x, 0);
+                        if (sim) {
+                            const s = this.evaluateGridShape(sim.grid) + sim.cleared * 40 + (sim.ttwist !== 'NONE' ? 140 : 0);
+                            if (s > best) best = s;
+                        }
+                    }
+                }
+                return best === -9999 ? 0 : best;
+            }
+
+            simulateDrop(baseGrid, type, rot, startX, finalTwist) {
+                let y = HIDDEN_ROWS - 2;
+                if (!this.isValidOnGrid(baseGrid, type, rot, startX, y)) return null;
+
+                while (this.isValidOnGrid(baseGrid, type, rot, startX, y + 1)) {
+                    y++;
+                }
+
+                let finalRot = rot;
+                let finalX = startX;
+                let finalY = y;
+                let ttwist = 'NONE';
+
+                if (finalTwist !== 0 && type === 'T') {
+                    const newRot = (rot + finalTwist + 4) % 4;
+                    const key = `${rot}>${newRot}`;
+                    const kicks = JLSTZ_KICKS[key];
+                    let kicked = false;
+                    for (let i = 0; i < kicks.length; i++) {
+                        const nx = startX + kicks[i][0];
+                        const ny = y - kicks[i][1];
+                        if (this.isValidOnGrid(baseGrid, type, newRot, nx, ny)) {
+                            finalRot = newRot;
+                            finalX = nx;
+                            finalY = ny;
+                            kicked = true;
+                            break;
+                        }
+                    }
+                    if (!kicked) return null;
+                    while (this.isValidOnGrid(baseGrid, type, finalRot, finalX, finalY + 1)) {
+                        finalY++;
+                    }
+                    ttwist = 'FULL';
+                }
+
+                const newGrid = baseGrid.map(row => [...row]);
+                const mat = SHAPES[type][finalRot];
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const gx = finalX + c;
+                        const gy = finalY + r;
+                        if (gy < 0 || gy >= TOTAL_ROWS || gx < 0 || gx >= COLS) return null;
+                        newGrid[gy][gx] = type;
+                    }
+                }
+
+                let cleared = 0;
+                for (let r = TOTAL_ROWS - 1; r >= 0; r--) {
+                    if (newGrid[r].every(cell => cell !== null)) {
+                        newGrid.splice(r, 1);
+                        newGrid.unshift(Array(COLS).fill(null));
+                        cleared++;
+                        r++;
+                    }
+                }
+
+                return { grid: newGrid, cleared, ttwist };
+            }
+
+            isValidOnGrid(grid, type, rot, px, py) {
+                const mat = SHAPES[type][rot];
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const gx = px + c;
+                        const gy = py + r;
+                        if (gx < 0 || gx >= COLS || gy >= TOTAL_ROWS) return false;
+                        if (gy >= 0 && grid[gy][gx] !== null) return false;
+                    }
+                }
+                return true;
+            }
+
+            evaluateState(sim, pieceType, holesBefore, maxHBefore) {
+                const { grid, cleared, ttwist } = sim;
+                const holesAfter = this.countHoles(grid);
+                const maxHAfter = this.getMaxHeight(grid);
+                let score = this.evaluateGridShape(grid);
+
+                if (holesBefore > 0) {
+                    const holeDiff = holesBefore - holesAfter;
+                    score += holeDiff * 140;
+                    if (cleared > 0 && holeDiff > 0) score += 90;
+                }
+
+                const tacticLevel = Math.min(1, 0.25 + this.streak * 0.15);
+                if (ttwist === 'FULL' && cleared >= 2) {
+                    score += 360 * tacticLevel;
+                } else if (ttwist === 'FULL' && cleared === 1) {
+                    score += 180 * tacticLevel;
+                }
+
+                if (cleared === 4) {
+                    score += 320;
+                }
+
+                if (this.difficulty === 'hard' && this.streak >= 1 && this.board.pendingGarbage >= 3 && maxHBefore <= 10) {
+                    if (cleared === 1 || cleared === 2) {
+                        score -= 130 * tacticLevel;
+                    }
+                } else {
+                    if (maxHBefore >= 11 && cleared > 0) {
+                        score += cleared * 75;
+                    }
+                }
+
+                score += this.evaluateTacticalTerrain(grid) * tacticLevel;
+
+                return score;
+            }
+
+            evaluateGridShape(grid) {
+                const heights = Array(COLS).fill(0);
+                let holes = 0;
+                let blockades = 0;
+
+                for (let c = 0; c < COLS; c++) {
+                    let foundTop = false;
+                    for (let r = 0; r < TOTAL_ROWS; r++) {
+                        if (grid[r][c] !== null) {
+                            if (!foundTop) {
+                                heights[c] = TOTAL_ROWS - r;
+                                foundTop = true;
+                            }
+                        } else if (foundTop) {
+                            holes++;
+                            blockades += (TOTAL_ROWS - r);
+                        }
+                    }
+                }
+
+                let bumpiness = 0;
+                for (let c = 0; c < COLS - 2; c++) {
+                    bumpiness += Math.abs(heights[c] - heights[c + 1]);
+                }
+
+                const maxH = Math.max(...heights);
+                const dangerPenalty = maxH > 14 ? (maxH - 14) * 55 : 0;
+
+                return -maxH * 8 - holes * 52 - blockades * 2.5 - bumpiness * 4.5 - dangerPenalty;
+            }
+
+            evaluateTacticalTerrain(grid) {
+                let bonus = 0;
+                for (let r = HIDDEN_ROWS + 2; r < TOTAL_ROWS - 1; r++) {
+                    for (let c = 1; c < COLS - 1; c++) {
+                        if (grid[r][c] === null && grid[r + 1][c] === null && grid[r][c - 1] === null && grid[r][c + 1] === null) {
+                            const hasRoof = (grid[r - 1][c - 1] !== null) ^ (grid[r - 1][c + 1] !== null);
+                            if (hasRoof) bonus += 42;
+                        }
+                    }
+                }
+                if (this.difficulty === 'normal' || this.difficulty === 'hard') {
+                    for (let r = HIDDEN_ROWS + 3; r < TOTAL_ROWS - 2; r++) {
+                        if (grid[r][2] === null && grid[r + 1][2] === null && grid[r + 2][2] === null) {
+                            if (grid[r - 1][1] !== null && grid[r][3] !== null) {
+                                bonus += 55;
+                            }
+                        }
+                    }
+                }
+                return bonus;
+            }
+
+            countHoles(grid) {
+                let holes = 0;
+                for (let c = 0; c < COLS; c++) {
+                    let found = false;
+                    for (let r = 0; r < TOTAL_ROWS; r++) {
+                        if (grid[r][c] !== null) found = true;
+                        else if (found) holes++;
+                    }
+                }
+                return holes;
+            }
+
+            getMaxHeight(grid) {
+                for (let r = 0; r < TOTAL_ROWS; r++) {
+                    if (grid[r].some(cell => cell !== null)) {
+                        return TOTAL_ROWS - r;
+                    }
+                }
+                return 0;
+            }
+        }
+
+        /**
+         * ゲーム進行・描画・入力管理クラス
+         */
+        class GameManager {
+            constructor() {
+                this.playerCanvas = document.getElementById('player-canvas');
+                this.playerCtx = this.playerCanvas.getContext('2d');
+                this.cpuCanvas = document.getElementById('cpu-canvas');
+                this.cpuCtx = this.cpuCanvas.getContext('2d');
+
+                this.holdCanvas = document.getElementById('player-hold-canvas');
+                this.holdCtx = this.holdCanvas.getContext('2d');
+                this.nextCanvas = document.getElementById('player-next-canvas');
+                this.nextCtx = this.nextCanvas.getContext('2d');
+
+                this.cpuHoldCanvas = document.getElementById('cpu-hold-canvas');
+                this.cpuHoldCtx = this.cpuHoldCanvas.getContext('2d');
+                this.cpuNextCanvas = document.getElementById('cpu-next-canvas');
+                this.cpuNextCtx = this.cpuNextCanvas.getContext('2d');
+
+                this.playerBoard = new BlockBoard(false);
+                this.cpuBoard = new BlockBoard(true);
+                this.difficulty = 'normal';
+                this.streak = 0;
+                this.bestStreak = parseInt(localStorage.getItem('tetrablock_best_streak') || '0', 10);
+                document.getElementById('best-streak').textContent = this.bestStreak;
+
+                this.cpuAI = new BattleAI(this.cpuBoard, this.difficulty, this.streak);
+
+                this.isRunning = false;
+                this.isPaused = false;
+                this.isDying = false;
+                this.deathAnimTimer = 0;
+                this.lastTime = 0;
+                this.dropTimer = 0;
+
+                // 横移動リピート管理
+                this.keysDown = {};
+                this.dasTimer = 0;
+                this.arrTimer = 0;
+                this.dasDir = 0;
+                this.softDropActive = false;
+
+                this.resizeCanvases();
+                window.addEventListener('resize', () => this.resizeCanvases());
+                this.bindEvents();
+                this.renderAll();
+            }
+
+            resizeCanvases() {
+                const isMobile = window.innerWidth < 1024;
+                const pCell = isMobile ? 18 : 22;
+                const cCell = isMobile ? 14 : 22;
+
+                this.playerCellSize = pCell;
+                this.playerCanvas.width = COLS * pCell;
+                this.playerCanvas.height = ROWS * pCell;
+
+                this.cpuCellSize = cCell;
+                this.cpuCanvas.width = COLS * cCell;
+                this.cpuCanvas.height = ROWS * cCell;
+
+                this.renderAll();
+            }
+
+            bindEvents() {
+                document.querySelectorAll('.diff-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.querySelectorAll('.diff-btn').forEach(b => {
+                            b.className = 'diff-btn py-2.5 px-2 rounded-xl border border-slate-600 bg-slate-800/70 text-slate-300 transition';
+                        });
+                        this.difficulty = btn.dataset.mode;
+                        btn.className = 'diff-btn py-2.5 px-2 rounded-xl border-2 border-cyan-400 bg-cyan-950/60 text-white shadow-md shadow-cyan-500/20 transition';
+                    });
+                });
+
+                document.getElementById('start-btn').addEventListener('click', () => {
+                    sfx.init();
+                    this.startNewGame();
+                });
+
+                document.getElementById('pause-btn').addEventListener('click', () => {
+                    if (!this.isRunning || this.isDying) return;
+                    this.isPaused = !this.isPaused;
+                    document.getElementById('pause-btn').textContent = this.isPaused ? 'RESUME' : 'PAUSE';
+                });
+
+                window.addEventListener('keydown', (e) => {
+                    if (!this.isRunning || this.isPaused || this.isDying) return;
+                    if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) {
+                        e.preventDefault();
+                    }
+                    if (e.repeat) return;
+
+                    sfx.init();
+                    this.keysDown[e.code] = true;
+
+                    if (e.code === 'ArrowLeft') {
+                        this.dasDir = -1;
+                        this.dasTimer = 0;
+                        if (this.playerBoard.move(-1, 0)) sfx.move();
+                    } else if (e.code === 'ArrowRight') {
+                        this.dasDir = 1;
+                        this.dasTimer = 0;
+                        if (this.playerBoard.move(1, 0)) sfx.move();
+                    } else if (e.code === 'ArrowDown') {
+                        this.softDropActive = true;
+                    } else if (e.code === 'ArrowUp' || e.code === 'KeyX') {
+                        if (this.playerBoard.rotate(1)) sfx.rotate();
+                    } else if (e.code === 'KeyZ') {
+                        if (this.playerBoard.rotate(-1)) sfx.rotate();
+                    } else if (e.code === 'KeyC' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+                        if (this.playerBoard.hold()) sfx.hold();
+                    } else if (e.code === 'Space') {
+                        const res = this.playerBoard.hardDrop();
+                        sfx.drop();
+                        if (res) this.handleAttackResult(true, res);
+                    }
+                });
+
+                window.addEventListener('keyup', (e) => {
+                    delete this.keysDown[e.code];
+                    if (e.code === 'ArrowLeft' && this.dasDir === -1) {
+                        this.dasDir = this.keysDown['ArrowRight'] ? 1 : 0;
+                        this.dasTimer = 0;
+                    } else if (e.code === 'ArrowRight' && this.dasDir === 1) {
+                        this.dasDir = this.keysDown['ArrowLeft'] ? -1 : 0;
+                        this.dasTimer = 0;
+                    } else if (e.code === 'ArrowDown') {
+                        this.softDropActive = false;
+                    }
+                });
+
+                const bindTouchBtn = (id, fn) => {
+                    const el = document.getElementById(id);
+                    if (!el) return;
+                    el.addEventListener('click', () => {
+                        if (!this.isRunning || this.isPaused || this.isDying) return;
+                        sfx.init();
+                        fn();
+                    });
+                };
+
+                bindTouchBtn('btn-left', () => { if (this.playerBoard.move(-1, 0)) sfx.move(); });
+                bindTouchBtn('btn-right', () => { if (this.playerBoard.move(1, 0)) sfx.move(); });
+                bindTouchBtn('btn-down', () => { if (this.playerBoard.move(0, 1)) sfx.move(); });
+                bindTouchBtn('btn-rot-l', () => { if (this.playerBoard.rotate(-1)) sfx.rotate(); });
+                bindTouchBtn('btn-rot-r', () => { if (this.playerBoard.rotate(1)) sfx.rotate(); });
+                bindTouchBtn('btn-hold', () => { if (this.playerBoard.hold()) sfx.hold(); });
+                bindTouchBtn('btn-drop', () => {
+                    const res = this.playerBoard.hardDrop();
+                    sfx.drop();
+                    if (res) this.handleAttackResult(true, res);
+                });
+            }
+
+            startNewGame() {
+                this.streak = 0;
+                this.playerBoard.reset();
+                this.cpuBoard.reset();
+                this.cpuAI.setParams(this.difficulty, this.streak);
+                this.isRunning = true;
+                this.isPaused = false;
+                this.isDying = false;
+                this.deathAnimTimer = 0;
+                this.dropTimer = 0;
+
+                document.getElementById('player-ko-overlay').classList.add('hidden');
+                document.getElementById('player-ko-overlay').classList.remove('bg-slate-950/75');
+                document.getElementById('overlay-modal').classList.add('hidden');
+                this.updateHUD();
+                this.lastTime = performance.now();
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            updateHUD() {
+                document.getElementById('streak-count').textContent = this.streak;
+                document.getElementById('best-streak').textContent = this.bestStreak;
+                document.getElementById('player-score').textContent = this.playerBoard.score.toLocaleString();
+                document.getElementById('player-lines').textContent = this.playerBoard.lines;
+                document.getElementById('cpu-ko-count').textContent = this.streak;
+
+                const baseSpeed = this.difficulty === 'easy' ? 0.5 : (this.difficulty === 'hard' ? 1.5 : 1.0);
+                const mult = (baseSpeed + this.streak * 0.1).toFixed(1);
+                document.getElementById('cpu-level-badge').textContent = `${this.difficulty.toUpperCase()} ${mult}x`;
+
+                const tacticText = this.difficulty === 'easy' ? 'T-SPIN' : (this.difficulty === 'hard' ? 'COUNTER' : 'DT-CANNON');
+                document.getElementById('cpu-tactic-tag').textContent = tacticText;
+                const ind = document.getElementById('tactic-indicator');
+                if (ind) ind.textContent = `STYLE: ${tacticText}`;
+
+                const pGarbPct = Math.min(100, (this.playerBoard.pendingGarbage / 15) * 100);
+                const cGarbPct = Math.min(100, (this.cpuBoard.pendingGarbage / 15) * 100);
+                document.getElementById('player-garbage-bar').style.height = `${pGarbPct}%`;
+                document.getElementById('cpu-garbage-bar').style.height = `${cGarbPct}%`;
+            }
+
+            showActionBanner(isPlayer, text) {
+                const container = document.getElementById(isPlayer ? 'player-banner-container' : 'cpu-banner-container');
+                const el = document.createElement('div');
+                el.className = 'action-banner font-cyber font-black text-sm sm:text-base text-amber-300 bg-slate-900/90 border border-amber-400/50 px-3 py-1 rounded-full shadow-lg whitespace-nowrap';
+                el.textContent = text;
+                container.appendChild(el);
+                setTimeout(() => el.remove(), 1250);
+            }
+
+            triggerShake(isPlayer) {
+                const wrapper = document.getElementById(isPlayer ? 'player-board-wrapper' : 'cpu-board-wrapper');
+                wrapper.classList.remove('board-shake');
+                void wrapper.offsetWidth;
+                wrapper.classList.add('board-shake');
+            }
+
+            handleAttackResult(isPlayer, res) {
+                if (res.cleared > 0) {
+                    sfx.clear(res.cleared);
+                    let label = '';
+                    if (res.ttwist === 'FULL') {
+                        label = ['', 'T-SPIN SINGLE!', 'T-SPIN DOUBLE!', 'T-SPIN TRIPLE!'][res.cleared] || 'T-SPIN!';
+                    } else if (res.ttwist === 'MINI') {
+                        label = 'T-SPIN MINI!';
+                    } else if (res.cleared === 4) {
+                        label = 'QUAD CLEAR!';
+                    } else if (res.cleared >= 2) {
+                        label = `${res.cleared} LINES!`;
+                    }
+                    if (res.b2b && label) label = 'B2B ' + label;
+                    if (res.attack > 0) {
+                        label = label ? `${label} (+${res.attack})` : `ATTACK +${res.attack}`;
+                    }
+                    if (label) {
+                        this.showActionBanner(isPlayer, label);
+                    }
+                }
+
+                if (res.attack > 0) {
+                    if (isPlayer) {
+                        this.cpuBoard.pendingGarbage += res.attack;
+                    } else {
+                        this.playerBoard.pendingGarbage += res.attack;
+                    }
+                }
+
+                if (res.receivedGarbage > 0) {
+                    if (isPlayer) sfx.garbage();
+                    this.triggerShake(isPlayer);
+                }
+
+                this.updateHUD();
+            }
+
+            handleCPUDefeated() {
+                sfx.ko();
+                this.streak++;
+                if (this.streak > this.bestStreak) {
+                    this.bestStreak = this.streak;
+                    localStorage.setItem('tetrablock_best_streak', String(this.bestStreak));
+                }
+
+                const koOverlay = document.getElementById('cpu-ko-overlay');
+                koOverlay.classList.remove('hidden');
+                setTimeout(() => koOverlay.classList.add('hidden'), 900);
+
+                this.cpuBoard.reset();
+                this.cpuAI.setParams(this.difficulty, this.streak);
+                this.updateHUD();
+            }
+
+            startDeathSequence() {
+                this.isDying = true;
+                this.deathAnimTimer = 0;
+                sfx.gameover();
+                const koOverlay = document.getElementById('player-ko-overlay');
+                koOverlay.classList.remove('hidden');
+                requestAnimationFrame(() => {
+                    koOverlay.classList.add('bg-slate-950/75');
+                });
+            }
+
+            finishGameOver() {
+                this.isRunning = false;
+                this.isDying = false;
+
+                document.getElementById('modal-title').textContent = 'GAME OVER';
+                document.getElementById('modal-desc').textContent = `お疲れ様でした！あなたの最終連勝記録は ${this.streak} 連勝です。`;
+                document.getElementById('result-stats').classList.remove('hidden');
+                document.getElementById('final-streak').textContent = `${this.streak} 勝`;
+                document.getElementById('final-best').textContent = `${this.bestStreak} 勝`;
+                document.getElementById('start-btn').textContent = 'RETRY BATTLE';
+                document.getElementById('overlay-modal').classList.remove('hidden');
+            }
+
+            loop(now) {
+                if (!this.isRunning) return;
+                const dt = Math.min(now - this.lastTime, 100);
+                this.lastTime = now;
+
+                // 2秒間の死亡演出
+                if (this.isDying) {
+                    this.deathAnimTimer += dt;
+                    const progress = Math.min(1, this.deathAnimTimer / 2000);
+                    const rowsToGray = Math.floor(progress * ROWS);
+                    for (let i = 0; i < rowsToGray; i++) {
+                        const r = TOTAL_ROWS - 1 - i;
+                        for (let c = 0; c < COLS; c++) {
+                            if (this.playerBoard.grid[r][c] !== null) {
+                                this.playerBoard.grid[r][c] = 'G';
+                            }
+                        }
+                    }
+                    this.renderAll();
+                    if (this.deathAnimTimer >= 2000) {
+                        this.finishGameOver();
+                        return;
+                    }
+                    requestAnimationFrame((t) => this.loop(t));
+                    return;
+                }
+
+                if (!this.isPaused) {
+                    if (this.dasDir !== 0) {
+                        this.dasTimer += dt;
+                        if (this.dasTimer >= 145) {
+                            this.arrTimer += dt;
+                            while (this.arrTimer >= 32) {
+                                this.arrTimer -= 32;
+                                if (this.playerBoard.move(this.dasDir, 0)) sfx.move();
+                            }
+                        }
+                    }
+
+                    const fallInterval = this.softDropActive ? 45 : 750;
+                    this.dropTimer += dt;
+                    if (this.dropTimer >= fallInterval) {
+                        this.dropTimer = 0;
+                        if (this.playerBoard.move(0, 1)) {
+                            if (this.softDropActive) this.playerBoard.score += 1;
+                        }
+                    }
+
+                    if (this.playerBoard.isGrounded()) {
+                        this.playerBoard.lockTimer += dt;
+                        if (this.playerBoard.lockTimer >= 500) {
+                            const res = this.playerBoard.lockPiece();
+                            if (res) this.handleAttackResult(true, res);
+                        }
+                    } else {
+                        this.playerBoard.lockTimer = 0;
+                    }
+
+                    const cpuRes = this.cpuAI.step(dt);
+                    if (cpuRes) {
+                        this.handleAttackResult(false, cpuRes);
+                    }
+
+                    if (this.cpuBoard.isDead) {
+                        this.handleCPUDefeated();
+                    }
+                    if (this.playerBoard.isDead) {
+                        this.startDeathSequence();
+                    }
+
+                    this.renderAll();
+                }
+
+                requestAnimationFrame((t) => this.loop(t));
+            }
+
+            drawBlock(ctx, x, y, size, color, isGhost = false) {
+                const px = x * size;
+                const py = y * size;
+                if (isGhost) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeRect(px + 2, py + 2, size - 4, size - 4);
+                    return;
+                }
+                ctx.fillStyle = color;
+                ctx.fillRect(px + 1, py + 1, size - 2, size - 2);
+
+                ctx.fillStyle = 'rgba(255,255,255,0.22)';
+                ctx.fillRect(px + 1, py + 1, size - 2, 3);
+
+                ctx.fillStyle = 'rgba(0,0,0,0.28)';
+                ctx.fillRect(px + 1, py + size - 4, size - 2, 3);
+            }
+
+            drawBoard(ctx, board, isPlayer) {
+                const size = isPlayer ? this.playerCellSize : this.cpuCellSize;
+                ctx.clearRect(0, 0, COLS * size, ROWS * size);
+
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.07)';
+                ctx.lineWidth = 1;
+                for (let c = 1; c < COLS; c++) {
+                    ctx.beginPath();
+                    ctx.moveTo(c * size, 0);
+                    ctx.lineTo(c * size, ROWS * size);
+                    ctx.stroke();
+                }
+                for (let r = 1; r < ROWS; r++) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, r * size);
+                    ctx.lineTo(COLS * size, r * size);
+                    ctx.stroke();
+                }
+
+                for (let r = HIDDEN_ROWS; r < TOTAL_ROWS; r++) {
+                    for (let c = 0; c < COLS; c++) {
+                        const cell = board.grid[r][c];
+                        if (cell) {
+                            this.drawBlock(ctx, c, r - HIDDEN_ROWS, size, COLORS[cell]);
+                        }
+                    }
+                }
+
+                if (!board.current || board.isDead) return;
+
+                const ghostY = board.getGhostY();
+                const mat = board.getMatrix();
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const gy = ghostY + r - HIDDEN_ROWS;
+                        if (gy >= 0) {
+                            this.drawBlock(ctx, board.current.x + c, gy, size, COLORS[board.current.type], true);
+                        }
+                    }
+                }
+
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        const py = board.current.y + r - HIDDEN_ROWS;
+                        if (py >= 0) {
+                            this.drawBlock(ctx, board.current.x + c, py, size, COLORS[board.current.type]);
+                        }
+                    }
+                }
+            }
+
+            drawMiniPiece(ctx, type, offsetY) {
+                if (!type) return;
+                const mat = SHAPES[type][0];
+                const cellSize = 13;
+                const w = mat[0].length * cellSize;
+                const startX = Math.floor((64 - w) / 2);
+                const startY = offsetY + 14;
+
+                for (let r = 0; r < mat.length; r++) {
+                    for (let c = 0; c < mat[r].length; c++) {
+                        if (!mat[r][c]) continue;
+                        ctx.fillStyle = COLORS[type];
+                        ctx.fillRect(startX + c * cellSize + 1, startY + r * cellSize + 1, cellSize - 2, cellSize - 2);
+                    }
+                }
+            }
+
+            renderAll() {
+                this.drawBoard(this.playerCtx, this.playerBoard, true);
+                this.drawBoard(this.cpuCtx, this.cpuBoard, false);
+
+                this.holdCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.holdCtx, this.playerBoard.holdPiece, 0);
+
+                this.nextCtx.clearRect(0, 0, 64, 192);
+                for (let i = 0; i < 3; i++) {
+                    this.drawMiniPiece(this.nextCtx, this.playerBoard.nextQueue[i], i * 62);
+                }
+
+                this.cpuHoldCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.cpuHoldCtx, this.cpuBoard.holdPiece, 0);
+
+                this.cpuNextCtx.clearRect(0, 0, 64, 64);
+                this.drawMiniPiece(this.cpuNextCtx, this.cpuBoard.nextQueue[0], 0);
+            }
+        }
+
+        window.onload = () => {
+            new GameManager();
+        };
+    </script>
+</body>
+</html>
